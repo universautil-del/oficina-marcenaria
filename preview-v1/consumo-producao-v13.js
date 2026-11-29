@@ -76,16 +76,34 @@ function launch(){
  refresh();dlg.showModal();
 }
 function mount(){
- if(!location.hash.includes('producao'))return;
- const panel=document.querySelector('#content .toolbar .actions')||document.querySelector('#content .toolbar');
- if(!panel||panel.querySelector('#uaConsOpen'))return;
- const b=document.createElement('button');b.id='uaConsOpen';b.className='btn primary';b.type='button';b.textContent='+ Consumo de materiais';b.onclick=launch;panel.prepend(b);
+ if(location.hash.slice(1)!=='producao')return;
+ const content=document.querySelector('#content');
+ if(!content||content.querySelector('#uaConsOpen'))return;
+ // Não mostrar comandos de movimentação enquanto o acesso seguro estiver bloqueado.
+ if(window.UNIVERSA_REQUIRE_AUTH && (!window.oficinaCloud?.active || document.documentElement.classList.contains('ua-auth-required')))return;
+ const panel=content.querySelector('.toolbar .actions')||
+             content.querySelector('.toolbar')||
+             content.querySelector('.panel');
+ if(!panel)return;
+ const b=document.createElement('button');
+ b.id='uaConsOpen';b.className='btn primary';b.type='button';
+ b.textContent='+ Consumo de materiais';b.title='Registrar consumo adicional na produção';
+ b.setAttribute('aria-label','Abrir consumo de materiais na produção');
+ b.onclick=launch;
+ panel.prepend(b);
 }
 function init(){
- if(typeof productionView!=='function')return;
- const prev=productionView;
- productionView=function(){prev.apply(this,arguments);mount()};
- if(location.hash.slice(1)==='producao')render('producao');
+ const content=document.querySelector('#content');
+ // A tela pode ser substituída por módulos de menu, relatórios e sincronização.
+ // Observar a atualização real do conteúdo é mais confiável que sobrescrever productionView.
+ if(content && typeof MutationObserver==='function'){
+  const observer=new MutationObserver(()=>mount());
+  observer.observe(content,{childList:true,subtree:true});
+ }
+ window.addEventListener('hashchange',()=>mount());
+ window.addEventListener('ua-secure-change',()=>mount());
+ mount();
 }
-if(document.readyState==='complete')init();else window.addEventListener('load',init,{once:true});
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});
+else init();
 })();
