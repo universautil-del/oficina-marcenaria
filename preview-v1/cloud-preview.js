@@ -352,7 +352,7 @@
   state.busy=true;
   clearTimeout(state.timer);
   const expected=state.rev;
-  let serverConfirmed=false;
+  let serverConfirmed=false,serverRequested=false;
   try{
    const remote=await fetchRemote();
    if(!remote)throw Error('Nenhum documento foi encontrado na nuvem.');
@@ -386,6 +386,7 @@
     moves.push({id:unique(),batchId:payload.batchId,productId:pid,nome:product.nome,delta:-amount,date:new Date().toISOString().slice(0,10),orderId:order.id,note:'Consumo adicional — Pedido '+(order.number||'')+(payload.note?' — '+String(payload.note).slice(0,300):'')});
    }
    snapshot.stockMovements.push(...moves);
+   serverRequested=true;
    const rev=await request('/rest/v1/rpc/ua_atualizar_documento',{method:'POST',body:{p_documento:snapshot,p_revisao_esperada:expected}});
    if(!Number.isSafeInteger(Number(rev))||Number(rev)<=expected)
     throw Error('O servidor não confirmou a revisão do consumo.');
@@ -396,8 +397,8 @@
    return {alreadyApplied:false,count:moves.length,batchId:payload.batchId};
   }catch(error){
    if(!serverConfirmed){
-    state.paused=true;
-    state.status='Consumo não confirmado: '+friendlyError(error)+'. Confira o servidor antes de tentar novamente.';
+    if(serverRequested)state.paused=true;
+    state.status=(serverRequested?'Envio sem confirmação — confira o servidor antes de tentar novamente: ':'Consumo recusado: ')+friendlyError(error);
     showStatus();
    }
    throw error;
