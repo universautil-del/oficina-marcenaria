@@ -698,7 +698,17 @@
   const info=Array.isArray(states)?states[0]||null:null;
   if(info&&info.cnpj!==cnpj)
    throw Error('O CNPJ configurado na integração fiscal não coincide com Minha Empresa. Não importaremos documentos.');
-  return {documents:Array.isArray(docs)?docs:[],state:info,cnpj};
+  let science=[],scienceError='';
+  try{science=await request('/rest/v1/oficina_nfe_ciencia?select=chave,status,solicitada_em,processada_em,cstat,protocolo,mensagem&limit=1000')}
+  catch{scienceError='Fila de solicitação de XML indisponível. Verifique a integração fiscal.'}
+  return {documents:Array.isArray(docs)?docs:[],state:info,cnpj,science:Array.isArray(science)?science:[],scienceError};
+ };
+ state.requestFiscalXml=async function(keys){
+  if(!SECURE||!state.session||!state.active||!navigator.onLine)throw Error('Entre no OFICINA e conecte-se à internet.');
+  if(!Array.isArray(keys)||!keys.length||keys.length>10||keys.some(k=>!/^\d{44}$/.test(k))||new Set(keys).size!==keys.length)throw Error('Selecione de 1 a 10 notas distintas.');
+  // RLS também valida titular, situação, tipo, prazo e confirmação. Sem gravação de estoque.
+  await request('/rest/v1/oficina_nfe_ciencia',{method:'POST',body:keys.map(chave=>({chave,confirmada:true})),extra:{Prefer:'return=minimal'}});
+  return {count:keys.length};
  };
  state.importFiscalNfe=async function(chave){
   if(!SECURE||!state.session||!state.active||state.paused||state.busy)
