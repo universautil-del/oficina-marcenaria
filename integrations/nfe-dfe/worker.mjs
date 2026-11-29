@@ -44,25 +44,25 @@ function getEnv(){
  const cnpj=digits(process.env.OFICINA_CNPJ);
  const userId=clean(process.env.OFICINA_SUPABASE_USER_ID);
  const supabaseUrl=clean(process.env.OFICINA_SUPABASE_URL).replace(/\/$/,'');
- const serviceKey=clean(process.env.OFICINA_SUPABASE_SERVICE_ROLE_KEY);
+ const secretKey=clean(process.env.OFICINA_SUPABASE_SECRET_KEY);
  const pfxBase64=clean(process.env.OFICINA_A1_PFX_BASE64);
  const passphrase=process.env.OFICINA_A1_PASSWORD??'';
  if(!validCnpj(cnpj))throw Error('CNPJ de consulta não configurado ou inválido.');
  if(!/^[0-9a-fA-F-]{36}$/.test(userId))throw Error('Configure o ID do usuário autenticado do Supabase.');
  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(supabaseUrl))
   throw Error('Configure a URL válida do projeto Supabase.');
- if(!serviceKey||!pfxBase64||pfxBase64.length<200||pfxBase64.length>100000)
+ if(!/^sb_secret_[A-Za-z0-9_-]+$/.test(secretKey)||!pfxBase64||pfxBase64.length<200||pfxBase64.length>100000)
   throw Error('Configure a credencial do Supabase e o certificado A1 em Secrets.');
  const pfx=Buffer.from(pfxBase64,'base64');
  if(pfx.length<100||pfx.length>75_000)throw Error('Certificado A1 não pôde ser decodificado.');
  const tpAmb=process.env.OFICINA_NFE_AMBIENTE==='2'?'2':'1';
  const cUF=clean(process.env.OFICINA_UF_CODIGO||'35');
  if(!/^\d{2}$/.test(cUF))throw Error('Código da UF inválido.');
- return {cnpj,userId,supabaseUrl,serviceKey,pfx,passphrase,tpAmb,cUF,endpoint:tpAmb==='2'?HOM:PROD};
+ return {cnpj,userId,supabaseUrl,secretKey,pfx,passphrase,tpAmb,cUF,endpoint:tpAmb==='2'?HOM:PROD};
 }
 async function rest(config,path,{method='GET',body,extra={}}={}){
  const res=await fetch(config.supabaseUrl+'/rest/v1/'+path,{
-  method,headers:{apikey:config.serviceKey,Authorization:'Bearer '+config.serviceKey,
+  method,headers:{apikey:config.secretKey,
    'Content-Type':'application/json',...extra},body:body===undefined?undefined:JSON.stringify(body)});
  const response=await res.text();
  if(!res.ok)throw Error('Falha no banco fiscal (HTTP '+res.status+'). Confira a migração e as permissões.');
