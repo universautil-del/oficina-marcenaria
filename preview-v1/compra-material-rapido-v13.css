@@ -1,0 +1,12 @@
+/* OFICINA — cadastro contextual de matérias-primas nas linhas da nota fiscal. */
+.purchase-row .ua-purchase-material-cell{min-width:0}
+.purchase-row .ua-purchase-material-cell>label{display:block}
+.purchase-row .ua-purchase-create-material{
+ display:inline-flex;align-items:center;justify-content:center;white-space:normal;
+ padding:7px 9px;margin-top:7px;width:100%;font-size:12px;line-height:1.3;
+ color:#194b35;background:#f1f7f2;border:1px solid #aac7b3;border-radius:8px;
+ font-weight:650;text-align:center;cursor:pointer;
+}
+.purchase-row .ua-purchase-create-material:hover{background:#e5f1e7}
+.purchase-row .ua-purchase-create-material:focus-visible{outline:2px solid #bf833c;outline-offset:2px}
+@media(max-width:760px){.purchase-row .ua-purchase-material-cell{grid-column:1/-1}}
