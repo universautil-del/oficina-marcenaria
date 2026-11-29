@@ -330,6 +330,81 @@
   if(!item||!valid(item.dados))throw Error('Copia nao localizada ou estrutura invalida.');
   return item;
  };
+
+ // Consumo de produção: atualização atômica do documento protegido por revisão.
+ // Nenhuma baixa de estoque é aplicada no navegador antes da confirmação do Supabase.
+ state.commitProductionConsumption=async function(payload){
+  if(!SECURE)throw Error('A baixa real exige o ambiente autenticado.');
+  if(!state.session||!state.active||state.paused||state.busy)throw Error('Sincronização indisponível. Confira o status da nuvem antes de lançar materiais.');
+  if(!navigator.onLine)throw Error('Conecte-se à internet para registrar o consumo.');
+  if(JSON.stringify(db)!==state.lastSynced)throw Error('Há alterações anteriores aguardando sincronização. Aguarde o status Sincronizado.');
+  if(!payload||typeof payload.orderId!=='string'||typeof payload.batchId!=='string'||payload.batchId.length<8||!Array.isArray(payload.items))
+   throw Error('Dados de consumo incompletos.');
+  if(!payload.items.length||payload.items.length>100)throw Error('Quantidade de itens inválida.');
+  const round3=n=>Math.round(Number(n)*1000)/1000;
+  const batches=new Map();
+  for(const item of payload.items){
+   const amount=Number(item.amount),pid=String(item.productId||'');
+   if(!pid||!Number.isFinite(amount)||amount<=0||round3(amount)!==amount)
+    throw Error('Material ou quantidade inválida (até 3 casas decimais).');
+   batches.set(pid,round3((batches.get(pid)||0)+amount));
+  }
+  state.busy=true;
+  clearTimeout(state.timer);
+  const expected=state.rev;
+  let serverConfirmed=false,serverRequested=false;
+  try{
+   const remote=await fetchRemote();
+   if(!remote)throw Error('Nenhum documento foi encontrado na nuvem.');
+   if(remote.data.stockMovements.some(m=>m.batchId===payload.batchId)){
+    if(JSON.stringify(db)!==state.lastSynced)throw Error('Dados locais divergentes; atualize antes de continuar.');
+    setDb(remote.data);state.rev=remote.revision;state.lastSynced=JSON.stringify(remote.data);
+    state.paused=false;state.status='Consumo já registrado — nenhuma baixa repetida';
+    saveLocalCloud();render(location.hash.slice(1)||'producao');showStatus();
+    return {alreadyApplied:true,count:batches.size};
+   }
+   if(remote.revision!==expected){
+    state.paused=true;
+    throw Error('Outro aparelho atualizou o sistema. Atualize os dados e confira o estoque antes de registrar.');
+   }
+   if(JSON.stringify(db)!==state.lastSynced)throw Error('Dados locais alterados durante a conferência. Sincronize antes de registrar.');
+   const snapshot=JSON.parse(JSON.stringify(remote.data));
+   const order=snapshot.orders.find(o=>String(o.id)===payload.orderId);
+   if(!order||order.status!=='producao'||order.stockState!=='baixado')
+    throw Error('O pedido precisa estar em produção e com a baixa inicial concluída.');
+   const moves=[];
+   for(const [pid,amount] of batches){
+    const product=snapshot.products.find(p=>String(p.id)===pid&&p.tipo==='materia');
+    if(!product)throw Error('Material não localizado no cadastro.');
+    const stock=Number(product.estoque);
+    const reserved=round3(snapshot.orders.filter(o=>o.status==='confirmado'&&o.stockState==='reservado').reduce((sum,o)=>sum+(o.materials||[]).filter(m=>String(m.productId)===pid).reduce((s,m)=>s+Number(m.quantidade||0),0),0));
+    const free=round3(stock-reserved);
+    if(!Number.isFinite(stock)||stock<0||amount>free)
+     throw Error('Saldo não reservado insuficiente: '+product.nome+' (disponível '+Math.max(0,free)+').');
+    product.estoque=round3(stock-amount);
+    const unique=()=>('consumo-'+(typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)));
+    moves.push({id:unique(),batchId:payload.batchId,productId:pid,nome:product.nome,delta:-amount,date:new Date().toISOString().slice(0,10),orderId:order.id,note:'Consumo adicional — Pedido '+(order.number||'')+(payload.note?' — '+String(payload.note).slice(0,300):'')});
+   }
+   snapshot.stockMovements.push(...moves);
+   serverRequested=true;
+   const rev=await request('/rest/v1/rpc/ua_atualizar_documento',{method:'POST',body:{p_documento:snapshot,p_revisao_esperada:expected}});
+   if(!Number.isSafeInteger(Number(rev))||Number(rev)<=expected)
+    throw Error('O servidor não confirmou a revisão do consumo.');
+   serverConfirmed=true;
+   setDb(snapshot);state.rev=Number(rev);state.lastSynced=JSON.stringify(snapshot);state.remote={data:snapshot,revision:Number(rev)};
+   state.paused=false;state.status='Sincronizado — consumo registrado';
+   saveLocalCloud();render(location.hash.slice(1)||'producao');showStatus();
+   return {alreadyApplied:false,count:moves.length,batchId:payload.batchId};
+  }catch(error){
+   if(!serverConfirmed){
+    if(serverRequested)state.paused=true;
+    state.status=(serverRequested?'Envio sem confirmação — confira o servidor antes de tentar novamente: ':'Consumo recusado: ')+friendlyError(error);
+    showStatus();
+   }
+   throw error;
+  }finally{state.busy=false;showStatus()}
+ };
+
  window.oficinaCloud=state;
  boot();
 })();

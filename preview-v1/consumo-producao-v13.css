@@ -1,0 +1,15 @@
+/* OFICINA — Consumo de materiais na produção, desktop e celular */
+.ua-consumo-dialog{width:min(800px,96vw);max-height:94vh;overflow:auto;padding:22px;border-radius:14px;border:1px solid #cbd7ce}
+.ua-consumo-dialog::backdrop{background:#102117a8}
+.ua-consumo-dialog form>p{line-height:1.5;color:#536559}
+.ua-consumo-dialog form>label{display:block;margin:12px 0;font-weight:650}
+.ua-consumo-dialog label select,.ua-consumo-dialog label input{display:block;width:100%;max-width:100%;padding:10px;border:1px solid #b7c6b9;border-radius:8px;margin-top:5px;background:#fff;color:#1d3327;font:inherit}
+.ua-consumo-dialog #uaConsRows{margin:12px 0}
+.ua-consumo-item{display:grid;grid-template-columns:minmax(190px,2.3fr) minmax(125px,1fr) 45px auto;gap:12px;align-items:end;border-bottom:1px solid #e0e9e0;padding:10px 0}
+.ua-consumo-item label{font-size:13px;font-weight:600}
+.ua-consumo-item span{padding-bottom:17px;font-size:12px}
+.ua-consumo-item button{margin-bottom:5px}
+.ua-consumo-error{color:#ad2424;font-weight:650}
+.ua-consumo-dialog #uaConsAlert{margin:12px 0;color:#73501b}
+.ua-consumo-dialog .dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+@media(max-width:620px){.ua-consumo-dialog{padding:15px}.ua-consumo-item{grid-template-columns:1fr 1fr}.ua-consumo-item label:first-child{grid-column:1/-1}.ua-consumo-item span{padding-bottom:12px}}
