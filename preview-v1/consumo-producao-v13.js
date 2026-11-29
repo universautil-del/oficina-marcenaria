@@ -5,12 +5,17 @@ const fmt=n=>Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:3});
 const qty=n=>Math.round(Number(n)*1000)/1000;
 function launch(){
  if(typeof db==='undefined'||typeof save!=='function'||typeof render!=='function')return alert('Módulo de estoque não está disponível.');
+ if(window.UNIVERSA_REQUIRE_AUTH){
+  const cloud=window.oficinaCloud;
+  if(!cloud?.active||!cloud?.session||cloud.paused||cloud.busy||!navigator.onLine)
+   return alert('Conecte-se e confira a sincronização com Supabase antes de registrar o consumo.');
+ }
  const mats=db.products.filter(p=>p.tipo==='materia').sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
  if(!mats.length)return alert('Cadastre matérias-primas antes de registrar o consumo.');
  const orders=db.orders.filter(o=>o.status==='producao'&&o.stockState==='baixado');
  if(!orders.length)return alert('Não há pedidos em produção com baixa inicial realizada. Inicie a produção do pedido antes de lançar materiais adicionais.');
  const dlg=document.createElement('dialog');dlg.className='large ua-consumo-dialog';
- let rows=[{id:'',amount:''}];
+ let rows=[{id:'',amount:''}];let pendingBatch=null;let inFlight=false;
  const e=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const current=()=>rows.map(r=>({product:mats.find(m=>String(m.id)===r.id),amount:qty(r.amount)}));
  const options=(selected)=>'<option value="">Selecione um material</option>'+mats.map(p=>'<option value="'+e(p.id)+'" '+(String(selected)===String(p.id)?'selected':'')+'>'+e((p.codigo||'')+' — '+p.nome)+'</option>').join('');
@@ -32,7 +37,7 @@ function launch(){
  wrap.addEventListener('change',ev=>{let t=ev.target;const i=Number(t.dataset.i);if(Number.isInteger(i)&&rows[i]&&['id','amount'].includes(t.dataset.field)){rows[i][t.dataset.field]=t.value;refresh()}});
  wrap.addEventListener('input',ev=>{const t=ev.target;if(t.dataset.field!=='amount')return;let i=Number(t.dataset.i);if(rows[i])rows[i].amount=t.value;const agg=aggregate();let errors=[...agg].filter(([pid,q])=>q>Number(mats.find(p=>p.id===pid)?.estoque||0));summary.textContent=errors.length?'Saldo insuficiente para um ou mais materiais.':'Confira os itens e confirme a baixa.'});
  wrap.addEventListener('click',ev=>{const b=ev.target.closest('[data-remove]');if(!b)return;rows.splice(Number(b.dataset.remove),1);if(!rows.length)rows.push({id:'',amount:''});refresh()});
- dlg.querySelector('form').onsubmit=ev=>{
+ dlg.querySelector('form').onsubmit=async ev=>{
   ev.preventDefault();
   const order=db.orders.find(o=>String(o.id)===orderSel.value);
   if(!order||order.status!=='producao'||order.stockState!=='baixado')return alert('Selecione um pedido já iniciado e com baixa inicial concluída.');
@@ -42,8 +47,23 @@ function launch(){
   for(const [pid,amount] of agg){const p=db.products.find(m=>m.id===pid&&m.tipo==='materia');const available=p?qty(Number(p.estoque)-(typeof reservedQuantity==='function'?reservedQuantity(pid):0)):0;if(!p||amount>available||!Number.isFinite(Number(p.estoque)))return alert('Saldo livre insuficiente ou cadastro inválido: '+(p?.nome||pid));toMove.push({p,amount});}
   const warning='Confirma que estes '+toMove.length+' material(is) são consumo ADICIONAL do pedido '+(order.number||'')+' e não foram baixados anteriormente?';
   if(!confirm(warning))return;
+  if(inFlight)return;
+  pendingBatch ||= 'consumo-'+id();
+  const batch=pendingBatch,note=dlg.querySelector('#uaConsNote').value.trim();
+  if(window.UNIVERSA_REQUIRE_AUTH){
+   const cloud=window.oficinaCloud;
+   if(typeof cloud?.commitProductionConsumption!=='function')return alert('Conexão protegida de consumo indisponível.');
+   const submit=dlg.querySelector('button[type="submit"]');
+   inFlight=true;if(submit)submit.disabled=true;
+   try{
+    const outcome=await cloud.commitProductionConsumption({orderId:order.id,items:toMove.map(({p,amount})=>({productId:p.id,amount})),batchId:batch,note});
+    dlg.close();
+    alert(outcome.alreadyApplied?'Este consumo já estava registrado no servidor. Nenhuma nova baixa foi realizada.':'Consumo confirmado no Supabase: '+outcome.count+' movimentação(ões) registrada(s) no Kardex.');
+   }catch(err){alert('Não foi possível confirmar a baixa: '+String(err.message||err)+'. Verifique o status da nuvem antes de tentar novamente.');}
+   finally{inFlight=false;if(submit)submit.disabled=false}
+   return;
+  }
   const before=toMove.map(({p})=>({p,stock:p.estoque})),oldMovements=db.stockMovements;
-  const batch='consumo-'+id();const note=dlg.querySelector('#uaConsNote').value.trim();
   try{
    toMove.forEach(({p,amount})=>{p.estoque=qty(Number(p.estoque)-amount)});
    const moves=toMove.map(({p,amount})=>({id:id(),batchId:batch,productId:p.id,nome:p.nome,delta:-amount,date:iso(),orderId:order.id,note:'Consumo de produção — Pedido '+(order.number||'')+(note?' — '+note:'')}));
