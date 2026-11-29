@@ -5,11 +5,13 @@ Este módulo cria a **estrutura de integração**, mas não efetua consultas rea
 
 Arquitetura: **GitHub Actions (Node 22, conexão mTLS A1) → NFeDistribuicaoDFe SEFAZ → tabelas fiscais do Supabase com RLS → aplicativo OFICINA autenticado**.
 
-O certificado e sua senha existem **somente nos secrets do GitHub Actions**, nunca no GitHub Pages/PWA. O trabalho do robô executa em jobs efêmeros, com `permissions: contents: read` e limite de tempo.
+O certificado e sua senha existem **somente nos secrets do GitHub Actions**, nunca no GitHub Pages/PWA.
+
+**Passo a passo atualizado para ativar:** [PASSO-A-PASSO-ATIVACAO-NFE-A1.md](PASSO-A-PASSO-ATIVACAO-NFE-A1.md). Rode a pré-verificação do A1 e do Supabase **antes** de alterar `NFE_SYNC_ENABLED` para `true`. O trabalho do robô executa em jobs efêmeros, com `permissions: contents: read` e limite de tempo.
 
 ## Configuração única
 1. **Salve um backup recuperável** e confirme o CNPJ cadastrado em **Minha Empresa** no OFICINA.
-2. No **Supabase SQL Editor** do projeto que já atende o OFICINA, revise e execute `supabase/nfe-dfe-a1-v13.sql`. As tabelas são segregadas; a RLS dá apenas leitura dos registros próprios ao usuário autenticado. O robô servidor usa a `service_role` somente para persistir documentos fiscais.
+2. No **Supabase SQL Editor** do projeto que já atende o OFICINA, revise e execute `supabase/nfe-dfe-a1-v13.sql`. As tabelas são segregadas; a RLS dá apenas leitura dos registros próprios ao usuário autenticado. O robô servidor usa uma chave secreta administrativa `sb_secret_...` exclusivamente no backend, para persistir documentos fiscais.
 3. No **GitHub → repositório oficina-marcenaria → Settings → Secrets and variables → Actions**, crie os seguintes **Repository secrets** (cole os valores diretamente na interface, nunca no código):
    - `OFICINA_CNPJ`: os **14 dígitos** do CNPJ destinatário cadastrado em Minha Empresa.
    - `OFICINA_SUPABASE_USER_ID`: UUID do usuário do OFICINA em **Supabase → Authentication → Users**. Não é o CNPJ.
@@ -26,7 +28,7 @@ O certificado e sua senha existem **somente nos secrets do GitHub Actions**, nun
    - `OFICINA_UF_CODIGO=35` para empresa estabelecida em São Paulo (ajustar se a UF for outra);
    - `OFICINA_NFE_AMBIENTE=1` (produção; homologação é 2 e não deve ser usada para trazer notas reais);
    - `NFE_SYNC_ENABLED=false` inicialmente.
-6. Depois de revisar o SQL, verificar a validade do A1 e executar os testes sintéticos, altere **`NFE_SYNC_ENABLED=true`**.
+6. Depois de revisar o SQL e executar o workflow **OFICINA — Verificar configuração da NF-e (sem consultar SEFAZ)** com resultado aprovado, altere **`NFE_SYNC_ENABLED=true`**.
 7. No **GitHub → Actions → OFICINA — Consultar NF-e recebidas (A1 protegido) → Run workflow**, execute **uma** consulta manual. O robô também está programado para rodar a cada 2 horas (o agendamento do GitHub pode atrasar).
 8. No OFICINA, abra **Notas fiscais → NF-e emitidas para meu CNPJ → Atualizar lista**. Esse botão consulta **apenas as notas previamente coletadas no Supabase**, não faz uma chamada direta à SEFAZ.
 
