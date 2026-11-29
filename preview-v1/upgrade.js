@@ -65,12 +65,19 @@ function quickCreatePurchaseMaterial(purchaseDialog,row){
  const costField=materialDialog.querySelector('[name="custo"]');
  if(invoiceName&&nameField){nameField.value=invoiceName;}
  if(suggestedUnit&&unitField&&[...unitField.options].some(o=>o.value===suggestedUnit))unitField.value=suggestedUnit;
+ else if(nfUnit&&unitField){
+  // RL, CX, PCT etc. não podem ser convertidos sem validação do usuário.
+  const placeholder=document.createElement('option');
+  placeholder.value='';placeholder.textContent='Selecione a unidade (NF: '+nfUnit+')';
+  placeholder.disabled=true;unitField.prepend(placeholder);unitField.value='';
+ }
  const oldCost=Number(row.querySelector('[data-pur-cost]')?.value);
  if(costField&&Number.isFinite(oldCost)&&oldCost>=0)costField.value=String(oldCost);
  if(invoiceName){
   const notice=document.createElement('p');
   notice.className='form-note';
   notice.textContent='Item da NF: '+invoiceName+(nfUnit?' · unidade na NF: '+nfUnit+'. ':'')+
+   (nfUnit&&!suggestedUnit?'Unidade da NF não convertida automaticamente. Escolha a unidade de controle e ajuste quantidade/custo na entrada, se necessário. ':'')+
    'Confira unidade, conversão, custo e descrição antes de salvar. O saldo inicial será zero; o recebimento atualizará o estoque.';
   materialDialog.querySelector('h2')?.after(notice);
  }
