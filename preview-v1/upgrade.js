@@ -23,7 +23,7 @@ function supplierModal(sid=''){const old=getSupplier(sid)||{};openModal(sid?'Edi
  const s={...old,...v,id:old.id||id(),nome:v.nome.trim()};if(!s.nome)throw Error('Informe o nome do fornecedor.');if(sid){db.suppliers=db.suppliers.map(x=>x.id===sid?s:x);db.purchases.forEach(p=>{if(p.supplierId===sid)p.supplierNome=s.nome})}else db.suppliers.push(s);return save();});}
 function deleteSupplier(sid){if(db.purchases.some(p=>p.supplierId===sid))return alert('Fornecedor vinculado a compras. Exclusão bloqueada.');if(confirm('Excluir este fornecedor?')){db.suppliers=db.suppliers.filter(s=>s.id!==sid);save();render()}}
 function purchasesView(){const q=search.compras.toLowerCase();const list=(db.purchases||[]).slice().reverse().filter(p=>[p.number,p.supplierNome,p.status].some(v=>String(v||'').toLowerCase().includes(q)));const open=db.purchases.filter(p=>p.status==='aberta'),rec=db.purchases.filter(p=>p.status==='recebida');
- content.innerHTML=`${intro('Entrada de Materiais','Registre os materiais recebidos e os que ainda aguardam conferência. O estoque só é atualizado após confirmar a entrada.',`${db.purchases.length} registro(s)`)}<div class="cards cards-three"><div class="card"><div class="label">A receber em estoque</div><div class="value">${open.length}</div><div class="note">Entradas aguardando conferência</div></div><div class="card"><div class="label">Entradas confirmadas</div><div class="value">${rec.length}</div><div class="note">Entradas concluídas</div></div><div class="card"><div class="label">Valor das entradas pendentes</div><div class="value">${money(open.reduce((s,p)=>s+purchaseTotal(p),0))}</div><div class="note">Valor contratado</div></div></div><section class="panel gap-top"><div class="toolbar">${inputSearch('compras')}<div class="actions">${button('+ Nova entrada de materiais','new-purchase','','primary')}</div></div>${table(['Entrada / Data','Fornecedor','Total','Entrega / Situação','Ações'],list.map(p=>td(`<strong>#${p.number}</strong><div class="muted small">${date(p.date)}</div>`,esc(p.supplierNome),money(purchaseTotal(p)),`${purchaseStatus(p)}${p.receivedAt?`<div class="muted small">${date(p.receivedAt)}</div>`:''}`,`<div class="row-actions">${p.status==='aberta'?button('Confirmar entrada','receive-purchase',p.id,'small accent'):''}${p.status==='aberta'?button('Editar','edit-purchase',p.id,'small'):''}${p.status==='aberta'?button('Cancelar','cancel-purchase',p.id,'small danger'):''}${button('Pedido de compra/PDF','print-purchase',p.id,'small')}${button('Detalhes','view-purchase',p.id,'small')}</div>`)),'Nenhuma entrada de materiais registrada.')}</section><p class="footer-note">Ao salvar uma entrada de materiais, uma conta a pagar é registrada. O estoque só aumenta após clicar em “Confirmar entrada”.</p>`;
+ content.innerHTML=`${intro('Entrada de Materiais','Registre os materiais recebidos e os que ainda aguardam conferência. O estoque é atualizado somente depois de clicar em “Receber / Atualizar estoque” na entrada salva.',`${db.purchases.length} registro(s)`)}<div class="cards cards-three"><div class="card"><div class="label">A receber em estoque</div><div class="value">${open.length}</div><div class="note">Entradas aguardando conferência</div></div><div class="card"><div class="label">Entradas confirmadas</div><div class="value">${rec.length}</div><div class="note">Entradas concluídas</div></div><div class="card"><div class="label">Valor das entradas pendentes</div><div class="value">${money(open.reduce((s,p)=>s+purchaseTotal(p),0))}</div><div class="note">Valor contratado</div></div></div><section class="panel gap-top"><div class="toolbar">${inputSearch('compras')}<div class="actions">${button('+ Nova entrada de materiais','new-purchase','','primary')}</div></div>${table(['Entrada / Data','Fornecedor','Total','Entrega / Situação','Ações'],list.map(p=>td(`<strong>#${p.number}</strong><div class="muted small">${date(p.date)}</div>`,esc(p.supplierNome),money(purchaseTotal(p)),`${purchaseStatus(p)}${p.receivedAt?`<div class="muted small">${date(p.receivedAt)}</div>`:''}`,`<div class="row-actions">${p.status==='aberta'?button('Receber / Atualizar estoque','receive-purchase',p.id,'small accent'):''}${p.status==='aberta'?button('Editar','edit-purchase',p.id,'small'):''}${p.status==='aberta'?button('Cancelar','cancel-purchase',p.id,'small danger'):''}${button('Pedido de compra/PDF','print-purchase',p.id,'small')}${button('Detalhes','view-purchase',p.id,'small')}</div>`)),'Nenhuma entrada de materiais registrada.')}</section><p class="footer-note">Ao salvar uma entrada de materiais, uma conta a pagar é registrada. O estoque só aumenta após clicar em “Receber / Atualizar estoque”.</p>`;
 }
 function addPurchaseRow(dlg,item={}){const wrap=dlg.querySelector('#purchaseRows');const options=`<option value="">Selecione a matéria-prima</option>`+db.products.filter(p=>p.tipo==='materia').map(p=>`<option value="${esc(p.id)}">${esc(p.nome)} (${esc(p.unidade||'un')})</option>`).join('');const el=document.createElement('div');el.className='purchase-row';el.innerHTML=`<div class="ua-purchase-material-cell"><label>Matéria-prima<select data-pur-product required>${options}</select></label><button type="button" class="btn small ua-purchase-create-material" data-quick-row-material title="Cadastrar a matéria-prima deste item sem fechar a NF">+ Cadastrar material</button></div><label>Quantidade *<input type="number" min="0.001" step="0.001" data-pur-qty required value="${item.quantidade||1}"></label><label>Custo unitário (R$) *<input type="number" min="0.01" step="0.01" data-pur-cost required value="${item.custo||0}"></label><button type="button" class="btn danger" data-del-purchase>Remover</button>`;wrap.append(el);const sel=el.querySelector('select');if(item.productId)sel.value=item.productId;
  if(item.nfDescricao){
@@ -204,8 +204,9 @@ function purchaseModal(prefillItems=[],context={}){
    if(button)button.disabled=true;
    cloud.commitInvoicePurchase({...form,invoiceId:String(invoice.id)}).then(result=>{
     if(dlg.isConnected)dlg.close();
+    location.hash='compras';render('compras');
     alert('Entrada #'+result.number+' da NF '+invoice.numero+
-     ' confirmada no Supabase. A conta a pagar foi registrada uma única vez. O estoque só será atualizado ao confirmar o recebimento.');
+     ' salva no Supabase com uma conta a pagar. ESTOQUE AINDA NÃO ATUALIZADO. Na Entrada de Materiais, clique em "Receber / Atualizar estoque" quando conferir o recebimento físico.');
    }).catch(error=>{
     alert('Não foi possível confirmar a entrada da NF: '+String(error?.message||error)+
       '. A tela foi preservada. Verifique a sincronização e se a NF já foi vinculada antes de tentar novamente.');
@@ -332,6 +333,7 @@ function linkInvoicePurchase(invoiceId){
    return true;
   });
 }
+const uaRecebimentoInFlight=new Set();
 function receivePurchase(pid){
  const p=db.purchases.find(x=>x.id===pid);
  if(!p||p.status!=='aberta')return alert('Esta entrada já foi confirmada ou cancelada.');
@@ -339,7 +341,22 @@ function receivePurchase(pid){
  if(!items.length||items.some(i=>!i.product||i.product.tipo!=='materia'||!Number.isFinite(i.qty)||i.qty<=0||!Number.isFinite(i.cost)||i.cost<0))
   return alert('Entrada inválida: confira todos os materiais, quantidades e custos antes de confirmar.');
  if(new Set(items.map(i=>i.product.id)).size!==items.length)return alert('Entrada contém material duplicado. Revise os itens antes de receber.');
- if(!confirm('Confirmar entrada #'+p.number+'? O estoque será atualizado uma única vez.'))return;
+ if(!confirm('Confirmar recebimento da entrada #'+p.number+'? Todos os materiais serão adicionados ao estoque uma única vez. Confira quantidades e unidades antes.'))return;
+ if(window.UNIVERSA_REQUIRE_AUTH){
+  if(uaRecebimentoInFlight.has(pid))return alert('Esta entrada já está sendo conferida no servidor. Não repita a operação.');
+  const cloud=window.oficinaCloud;
+  if(!cloud?.commitPurchaseReceipt)return alert('A atualização segura de estoque não está disponível. Reabra o aplicativo e confira a sincronização.');
+  uaRecebimentoInFlight.add(pid);
+  cloud.commitPurchaseReceipt(pid).then(result=>{
+   alert(result.alreadyReceived
+    ?'A entrada #'+result.number+' já constava como recebida. Nenhum material foi lançado novamente.'
+    :'Entrada #'+result.number+' confirmada no Supabase: '+result.count+' materiais atualizados no estoque e Kardex. Confira o indicador Sincronizado.');
+  }).catch(err=>{
+   alert('Não foi possível confirmar o recebimento: '+String(err?.message||err)+
+    '. Confira o estado da entrada e da nuvem antes de tentar novamente; não lance os mesmos materiais em Movimentar.');
+  }).finally(()=>uaRecebimentoInFlight.delete(pid));
+  return;
+ }
  const previousProducts=db.products.map(x=>({...x})),previousMovements=db.stockMovements;
  const previousStatus=p.status,previousDate=p.receivedAt;
  for(const {product,qty,cost} of items){

@@ -518,6 +518,91 @@
   }finally{state.busy=false;showStatus()}
  };
 
+ // Confirma uma Entrada de Materiais no Supabase antes de atualizar o estoque local.
+ // A revisão e o status 'recebida' evitam a repetição de movimentações por compra.
+ state.commitPurchaseReceipt=async function(purchaseId){
+  if(!SECURE||!state.session||!state.active||state.paused||state.busy)
+   throw Error('Sincronização indisponível. Verifique a nuvem antes de confirmar o recebimento.');
+  if(!navigator.onLine)throw Error('É necessário estar online para confirmar o recebimento.');
+  if(JSON.stringify(db)!==state.lastSynced)
+   throw Error('Há alterações ainda não sincronizadas. Verifique a nuvem antes de confirmar.');
+  const pid=String(purchaseId||'');
+  if(!pid)throw Error('Entrada de materiais não identificada.');
+  state.busy=true;
+  clearTimeout(state.timer);
+  let sent=false,confirmed=false;
+  try{
+   const remote=await fetchRemote();
+   if(!remote?.data)throw Error('Dados da empresa não localizados no servidor.');
+   if(remote.revision!==state.rev){
+    state.paused=true;
+    throw Error('Outro aparelho alterou os registros. Atualize antes de receber os materiais.');
+   }
+   const snapshot=JSON.parse(JSON.stringify(remote.data));
+   const purchase=(snapshot.purchases||[]).find(p=>String(p.id)===pid);
+   if(!purchase)throw Error('Entrada de materiais não encontrada no Supabase.');
+   if(purchase.status==='recebida'){
+    setDb(snapshot);state.rev=remote.revision;state.lastSynced=JSON.stringify(snapshot);
+    state.remote=remote;state.paused=false;state.status='Recebimento já registrado — nenhuma entrada duplicada';
+    saveLocalCloud();render('compras');showStatus();
+    return {alreadyReceived:true,number:purchase.number,count:0};
+   }
+   if(purchase.status!=='aberta')throw Error('A entrada não está aberta para recebimento.');
+   const entries=purchase.items||[];
+   if(!entries.length||entries.length>200)throw Error('A entrada precisa conter itens válidos.');
+   const products=new Set();
+   const round3=n=>Math.round(Number(n)*1000)/1000;
+   const round2=n=>Math.round((Number(n)+Number.EPSILON)*100)/100;
+   const lines=[];
+   for(const item of entries){
+    const product=snapshot.products.find(p=>String(p.id)===String(item.productId)&&p.tipo==='materia');
+    const quantity=Number(item.quantidade),cost=Number(item.custo);
+    if(!product||!Number.isFinite(quantity)||quantity<=0||
+       !Number.isFinite(cost)||cost<0||Math.abs(quantity-round3(quantity))>0.0000001)
+     throw Error('Material, quantidade ou custo inválido na entrada. Edite a entrada antes de confirmar.');
+    if(products.has(product.id))throw Error('Matéria-prima repetida na entrada. Corrija antes de receber.');
+    products.add(product.id);
+    const previous=Number(product.estoque),previousCost=Number(product.custo||0);
+    if(!Number.isFinite(previous)||previous<0||!Number.isFinite(previousCost)||previousCost<0)
+     throw Error('Estoque ou custo inválido de '+String(product.nome||'um material')+'.');
+    const next=round3(previous+quantity);
+    if(!Number.isFinite(next)||next<=0)throw Error('Saldo de estoque inválido.');
+    product.custo=round2((previous*previousCost+quantity*cost)/next);
+    product.estoque=next;
+    lines.push({product,quantity});
+   }
+   const today=new Date().toISOString().slice(0,10);
+   const newId=()=>typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'
+    ?crypto.randomUUID():'recebimento-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+   const movements=lines.map(({product,quantity})=>({
+    id:newId(),productId:product.id,nome:product.nome,delta:round3(quantity),
+    date:today,purchaseId:purchase.id,note:'Entrada de materiais #'+purchase.number
+   }));
+   snapshot.stockMovements.push(...movements);
+   purchase.status='recebida';purchase.receivedAt=today;
+   sent=true;
+   const revision=await request('/rest/v1/rpc/ua_atualizar_documento',{
+    method:'POST',body:{p_documento:snapshot,p_revisao_esperada:state.rev}
+   });
+   if(!Number.isSafeInteger(Number(revision))||Number(revision)<=state.rev)
+    throw Error('O servidor não confirmou a atualização do estoque.');
+   confirmed=true;
+   setDb(snapshot);state.rev=Number(revision);
+   state.remote={data:snapshot,revision:state.rev};
+   state.lastSynced=JSON.stringify(snapshot);state.paused=false;
+   state.status='Sincronizado — entrada recebida e estoque atualizado';
+   saveLocalCloud();render('compras');showStatus();
+   return {alreadyReceived:false,number:purchase.number,count:movements.length};
+  }catch(error){
+   if(!confirmed){
+    if(sent)state.paused=true;
+    state.status=(sent?'Resultado do recebimento não confirmado; confira o servidor antes de repetir: ':'Recebimento bloqueado: ')+friendlyError(error);
+    showStatus();
+   }
+   throw error;
+  }finally{state.busy=false;showStatus()}
+ };
+
  window.oficinaCloud=state;
  boot();
 })();
