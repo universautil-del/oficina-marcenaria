@@ -97,11 +97,11 @@
     }
     throw Error('Tipo de cadastro não reconhecido.');
   }
-  function openUnified(role='cliente',uid=''){
+  function openUnified(role='cliente',uid='',context={}){
     const isEdit=!!uid;
     const found=isEdit?resolveEntry(role,uid):{client:null,supplier:null,role};
     const {client,supplier}=found;
-    const base={...supplier,...client};
+    const base={...(!isEdit?context.prefill||{}:{}),...supplier,...client};
     if(supplier){
       for(const field of ['categoria','prazoEntrega','condicaoPagamento','site','favorito'])base[field]=supplier[field];
     }
@@ -114,12 +114,14 @@
     const selection='<div class="ua-role-picker"><label>Tipo de cadastro *<select name="papelCadastro" required>'+
       options.map(r=>'<option value="'+r+'" '+(initialRole===r?'selected':'')+'>'+esc(describeRole(r))+'</option>').join('')+
       '</select></label><p class="muted small">É possível cadastrar a mesma pessoa como cliente e fornecedor, sem apagar seus vínculos anteriores.</p></div>';
-    const details=forms.buildFields(base,'fornecedor');
+    const details=(context.invoiceNumber?'<p class="form-note">Dados do emitente da NF '+esc(context.invoiceNumber)+'. Confira os campos antes de salvar. Informações ausentes devem ser preenchidas manualmente.</p>':'')+forms.buildFields(base,'fornecedor');
     return openModal(isEdit?'Editar cadastro':'Novo cadastro',selection+details,(values)=>{
       const chosen=values.papelCadastro;
       const asClient=chosen==='cliente'||chosen==='ambos';
       const asSupplier=chosen==='fornecedor'||chosen==='ambos';
       if(!['cliente','fornecedor','ambos'].includes(chosen))throw Error('Escolha o tipo do cadastro.');
+      if(context.invoiceNumber&&!asSupplier)throw Error('Para vincular à nota, mantenha o papel Fornecedor.');
+      if(context.prefill?.doc&&context.invoiceNumber&&String(values.doc||'').replace(/\D/g,'')!==String(context.prefill.doc).replace(/\D/g,''))throw Error('O CPF/CNPJ deve corresponder ao emitente da NF. Confira o documento.');
       if(isEdit&&((client&&!asClient)||(supplier&&!asSupplier)))throw Error('Não é permitido remover um papel existente por esta edição.');
       const currentId=uid||id();
       // Não combinar por coincidência de nomes/documentos. Somente uma vinculação explícita.
@@ -146,6 +148,7 @@
           if(supplier)db.purchases=db.purchases.map(p=>p.supplierId===currentId?{...p,supplierNome:next.nome}:p);
         }
         if(save()===false){Object.assign(db,before);return false}
+        if(asSupplier&&typeof context.onSaved==='function'){try{context.onSaved(currentId)}catch{alert('Cadastro salvo. Selecione o fornecedor na lista da entrada.')}}
         return true;
       }catch(err){Object.assign(db,before);throw err}
     },dialog=>{
@@ -181,7 +184,7 @@
   }
   const originalClientModal=clientModal,originalSupplierModal=supplierModal;
   clientModal=function(clientId=''){return openUnified('cliente',clientId)};
-  supplierModal=function(supplierId=''){return openUnified('fornecedor',supplierId)};
+  supplierModal=function(supplierId='',context={}){return openUnified('fornecedor',supplierId,context)};
   handleAction=function(action,uid){
     if(action==='ua-quote-for-client'||action==='ua-order-for-client'){
       const client=(db.clients||[]).find(c=>String(c.id)===String(uid));

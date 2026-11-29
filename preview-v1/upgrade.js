@@ -95,6 +95,70 @@ function quickCreatePurchaseMaterial(purchaseDialog,row){
  },{once:true});
 }
 function calcPurchase(dlg){const val=[...dlg.querySelectorAll('.purchase-row')].reduce((s,r)=>s+(Number(r.querySelector('[data-pur-qty]').value)||0)*(Number(r.querySelector('[data-pur-cost]').value)||0),0);const e=dlg.querySelector('#purchaseTotal');if(e)e.textContent=money(val)}
+// Dados do emitente somente do XML da NF; não usar o endereço do destinatário.
+function supplierProfileFromNfeXml(raw,expectedKey=''){
+ if(typeof raw!=='string'||raw.length>2000000||/<!\s*(?:DOCTYPE|ENTITY)/i.test(raw))throw Error('XML fiscal inválido.');
+ const xml=new DOMParser().parseFromString(raw,'application/xml');
+ if(xml.getElementsByTagName('parsererror').length)throw Error('XML fiscal inválido.');
+ const info=xml.getElementsByTagNameNS('*','infNFe')[0];
+ if(!info)throw Error('Dados da NF-e não encontrados.');
+ const key=String(info.getAttribute('Id')||'').replace(/^NFe/,'');
+ if(expectedKey&&key!==expectedKey)throw Error('O XML não corresponde à NF selecionada.');
+ const child=(p,k)=>p&&[...p.children].find(e=>e.localName===k);
+ const val=(p,k,max=160)=>String(child(p,k)?.textContent||'').trim().slice(0,max);
+ const emit=child(info,'emit'),addr=child(emit,'enderEmit');
+ if(!emit)throw Error('Emitente não encontrado no XML.');
+ const doc=(val(emit,'CNPJ',20)||val(emit,'CPF',20)).replace(/\D/g,'');
+ return {nome:val(emit,'xNome'),doc,tipo:doc.length===14?'PJ':doc.length===11?'PF':'',
+  inscricaoEstadual:val(emit,'IE',30),telefone:val(addr,'fone',25),cep:val(addr,'CEP',9),
+  endereco:val(addr,'xLgr',200),numero:val(addr,'nro',20),complemento:val(addr,'xCpl',120),
+  bairro:val(addr,'xBairro',120),cidade:val(addr,'xMun',120),uf:val(addr,'UF',2),
+  email:val(emit,'email',180)};
+}
+function invoiceSupplierProfile(invoice){
+ const raw=invoice?.emitenteDados||{};
+ const doc=String(raw.doc||invoice?.emitenteCnpj||'').replace(/\D/g,'');
+ return {...raw,nome:String(raw.nome||invoice?.emitente||'').slice(0,160),
+  doc, tipo:doc.length===14?'PJ':doc.length===11?'PF':raw.tipo||'PJ'};
+}
+function matchingInvoiceSuppliers(profile){
+ const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
+ const doc=String(profile.doc||'').replace(/\D/g,'');
+ const suppliers=db.suppliers||[];
+ if(doc.length===14||doc.length===11)return suppliers.filter(s=>String(s.doc||s.cnpj||'').replace(/\D/g,'')===doc);
+ return profile.nome?suppliers.filter(s=>norm(s.nome)===norm(profile.nome)):[];
+}
+function selectPurchaseSupplier(dlg,supplierId){
+ const supplier=(db.suppliers||[]).find(s=>String(s.id)===String(supplierId));
+ const select=dlg.querySelector('[name="supplierId"]');
+ if(!supplier||!select||!dlg.isConnected)return;
+ if(![...select.options].some(opt=>opt.value===String(supplier.id)))select.add(new Option(supplier.nome,supplier.id));
+ select.value=String(supplier.id);
+}
+async function quickInvoiceSupplier(dlg,invoice,trigger){
+ if(trigger.disabled)return;
+ trigger.disabled=true;
+ try{
+  let profile=invoiceSupplierProfile(invoice), warning='';
+  // Notas SEFAZ importadas anteriormente podem não ter endereço salvo no documento de gestão.
+  if(invoice?.chave&&window.oficinaCloud?.fiscalSupplierProfile&&!invoice.emitenteDados){
+   try{
+    const full=await window.oficinaCloud.fiscalSupplierProfile(invoice.chave);
+    if(full){if(profile.doc&&full.doc&&profile.doc!==full.doc)throw Error('CPF/CNPJ divergente no XML.');profile={...profile,...full,doc:full.doc||profile.doc,nome:full.nome||profile.nome};}
+   }catch{warning='Não foi possível recuperar os detalhes do XML agora. Confira os dados disponíveis e complete os campos ausentes.'}
+  }
+  if(!dlg.isConnected)return;
+  const matches=matchingInvoiceSuppliers(profile);
+  if(matches.length===1){
+   if(confirm('Fornecedor já cadastrado: '+matches[0].nome+'. Deseja selecioná-lo nesta entrada?'))selectPurchaseSupplier(dlg,matches[0].id);
+   return;
+  }
+  if(matches.length>1){alert('Há mais de um fornecedor correspondente ao emitente. Selecione o cadastro correto na lista; não crie outro.');return}
+  const supplierDialog=supplierModal('',{prefill:profile,invoiceNumber:String(invoice?.numero||''),onSaved:id=>selectPurchaseSupplier(dlg,id)});
+  if(warning)supplierDialog?.querySelector('h2')?.insertAdjacentHTML('afterend','<p class="form-note">'+esc(warning)+'</p>');
+ }catch(error){alert(String(error?.message||error))}
+ finally{trigger.disabled=false}
+}
 function purchaseModal(prefillItems=[],context={}){
  if(!Array.isArray(prefillItems))prefillItems=[];
  context=context&&typeof context==='object'?context:{};
@@ -135,19 +199,14 @@ function purchaseModal(prefillItems=[],context={}){
  if(invoiceItems.length>200)throw Error('NF-e com mais de 200 itens. Divida e confira antes de registrar.');
  const editingItems=editing?(editing.items||[]).map(row=>({...row})):[];
  const proposed=editing?editingItems:fromInvoice.length?fromInvoice:prefillItems;
- const supplierGuess=invoice&&!editing?(db.suppliers||[]).filter(p=>{
-  const fiscalCnpj=String(invoice.emitenteCnpj||'').replace(/\D/g,'');
-  const registeredCnpj=String(p.doc||p.cnpj||'').replace(/\D/g,'');
-  return (fiscalCnpj.length===14&&registeredCnpj===fiscalCnpj)||
-   normalize(p.nome)===normalize(invoice.emitente);
- }):[];
+ const supplierGuess=invoice&&!editing?matchingInvoiceSuppliers(invoiceSupplierProfile(invoice)):[];
  const supplierId=editing?.supplierId||(supplierGuess.length===1?supplierGuess[0].id:'');
  const shownDate=editing?.date||invoice?.data||iso();
  const dueDate=editing?.dueDate||invoice?.vencimento||invoice?.data||iso();
  const reference=editing?.referencia||invoice?.numero||'';
  const fields='<div class="form-grid">'+
   '<label>Fornecedor *<select name="supplierId" required><option value="">Selecione um fornecedor</option>'+supplierOptions()+
-  '</select><button type="button" class="btn small" data-quick-supplier style="margin-top:8px">+ Novo fornecedor</button></label>'+
+  '</select><button type="button" class="btn small" data-quick-supplier style="margin-top:8px">'+(invoice?'+ Cadastrar fornecedor da NF':'+ Novo fornecedor')+'</button></label>'+
   '<label>Data do registro<input type="date" name="date" value="'+esc(shownDate)+'" required></label>'+
   '<label>Vencimento do pagamento<input type="date" name="dueDate" value="'+esc(dueDate)+'" required></label>'+
   '<label>Referência / Nota fiscal<input name="referencia" maxlength="120" value="'+esc(reference)+'" placeholder="Número da NF ou pedido"></label></div>'+
@@ -287,18 +346,9 @@ function purchaseModal(prefillItems=[],context={}){
    if(target)quickCreatePurchaseMaterial(dlg,target);
    else{addPurchaseRow(dlg);quickCreatePurchaseMaterial(dlg,dlg.querySelector('.purchase-row:last-child'));}
   };
-  dlg.querySelector('[data-quick-supplier]').onclick=()=>{
-   const before=new Set((db.suppliers||[]).map(p=>String(p.id)));
-   const supplierDialog=supplierModal();
-   supplierDialog?.addEventListener('close',()=>{
-    const added=(db.suppliers||[]).find(p=>!before.has(String(p.id)));
-    if(!added)return;
-    const select=dlg.querySelector('[name="supplierId"]');
-    if(select){
-     if(![...select.options].some(opt=>opt.value===String(added.id)))select.add(new Option(added.nome,added.id));
-     select.value=added.id;
-    }
-   },{once:true});
+  dlg.querySelector('[data-quick-supplier]').onclick=e=>{
+   if(invoice)return quickInvoiceSupplier(dlg,invoice,e.currentTarget);
+   supplierModal('',{onSaved:id=>selectPurchaseSupplier(dlg,id)});
   };
   const validated=(proposed||[]).filter(row=>
    (!row.productId||db.products.some(p=>p.id===row.productId&&p.tipo==='materia'))&&

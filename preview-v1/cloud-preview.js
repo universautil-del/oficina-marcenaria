@@ -710,6 +710,17 @@
   await request('/rest/v1/oficina_nfe_ciencia',{method:'POST',body:keys.map(chave=>({chave,confirmada:true})),extra:{Prefer:'return=minimal'}});
   return {count:keys.length};
  };
+ state.fiscalSupplierProfile=async function(chave){
+  if(!SECURE||!state.active||!state.session||!navigator.onLine)throw Error('Entre no OFICINA e conecte-se à internet.');
+  if(!/^\d{44}$/.test(String(chave||'')))throw Error('Chave fiscal inválida.');
+  const cnpj=String(db.company?.cnpj||'').replace(/\D/g,'');
+  const rows=await request('/rest/v1/oficina_nfe_dfe?chave=eq.'+encodeURIComponent(chave)+'&destinatario_cnpj=eq.'+encodeURIComponent(cnpj)+'&select=chave,tipo,destinatario_cnpj,xml_original,emitente_cnpj&limit=1');
+  const item=rows?.[0];
+  if(!item||item.destinatario_cnpj!==cnpj||item.tipo!=='completa'||!item.xml_original)return null;
+  const profile=supplierProfileFromNfeXml(item.xml_original,chave);
+  if(item.emitente_cnpj&&profile.doc!==String(item.emitente_cnpj))throw Error('Emitente divergente no XML.');
+  return profile;
+ };
  state.importFiscalNfe=async function(chave){
   if(!SECURE||!state.session||!state.active||state.paused||state.busy)
    throw Error('Supabase não está sincronizado. Verifique o status da nuvem.');
@@ -725,7 +736,7 @@
   let sent=false,confirmed=false;
   try{
    const items=await request('/rest/v1/oficina_nfe_dfe?chave=eq.'+encodeURIComponent(chave)+
-    '&select=chave,tipo,situacao,numero,emitente_nome,emitente_cnpj,destinatario_cnpj,emitida_em,valor,itens&limit=1');
+    '&select=chave,tipo,situacao,numero,emitente_nome,emitente_cnpj,destinatario_cnpj,emitida_em,valor,itens,xml_original&limit=1');
    const item=Array.isArray(items)?items[0]:null;
    if(!item||item.destinatario_cnpj!==cnpj)throw Error('A NF-e não pertence ao CNPJ configurado.');
    if(item.situacao==='cancelada')throw Error('NF-e cancelada: a entrada está bloqueada.');
@@ -758,7 +769,7 @@
    const invoice={
     id,number,numero:String(item.numero||''),data:String(item.emitida_em||'').slice(0,10),
     tipo:'entrada',valor:Number(item.valor)||0,emitente:String(item.emitente_nome||''),
-    emitenteCnpj:String(item.emitente_cnpj||''),destinatario:db.company?.nome||'',
+    emitenteCnpj:String(item.emitente_cnpj||''),emitenteDados:item.xml_original?supplierProfileFromNfeXml(item.xml_original,chave):undefined,destinatario:db.company?.nome||'',
     chave,origem:'SEFAZ',observacoes:'Importada de NF-e destinada à empresa, via Distribuição DF-e. Verifique situação, unidade, produtos, pagamento e recebimento.',
     items:parsed
    };
