@@ -1,0 +1,30 @@
+name: OFICINA — Verificar configuração da NF-e (sem consultar SEFAZ)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: oficina-nfe-preflight
+  cancel-in-progress: false
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Instalar dependências do parser fiscal
+        run: npm install --prefix integrations/nfe-dfe --omit=dev --no-audit --no-fund
+      - name: Validar A1, credenciais, tabelas e CNPJ sem consultar SEFAZ
+        run: node integrations/nfe-dfe/preflight.mjs
+        env:
+          OFICINA_CNPJ: ${{ secrets.OFICINA_CNPJ }}
+          OFICINA_UF_CODIGO: ${{ vars.OFICINA_UF_CODIGO }}
+          OFICINA_NFE_AMBIENTE: ${{ vars.OFICINA_NFE_AMBIENTE }}
+          OFICINA_SUPABASE_USER_ID: ${{ secrets.OFICINA_SUPABASE_USER_ID }}
+          OFICINA_SUPABASE_URL: ${{ secrets.OFICINA_SUPABASE_URL }}
+          OFICINA_SUPABASE_SECRET_KEY: ${{ secrets.OFICINA_SUPABASE_SECRET_KEY }}
+          OFICINA_A1_PFX_BASE64: ${{ secrets.OFICINA_A1_PFX_BASE64 }}
+          OFICINA_A1_PASSWORD: ${{ secrets.OFICINA_A1_PASSWORD }}
