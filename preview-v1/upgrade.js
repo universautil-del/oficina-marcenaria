@@ -195,6 +195,23 @@ function purchaseModal(prefillItems=[],context={}){
    return true;
   }
   if(invoice?.purchaseId)throw Error('Esta NF foi vinculada a outra entrada. Atualize a tela.');
+  if(window.UNIVERSA_REQUIRE_AUTH&&invoice&&!editing){
+   const cloud=window.oficinaCloud;
+   if(typeof cloud?.commitInvoicePurchase!=='function')
+    throw Error('A gravação segura da NF não está disponível. Reabra o aplicativo atualizado.');
+   const button=dlg.querySelector('.dialog-actions button[type="submit"]');
+   if(button?.disabled)return false;
+   if(button)button.disabled=true;
+   cloud.commitInvoicePurchase({...form,invoiceId:String(invoice.id)}).then(result=>{
+    if(dlg.isConnected)dlg.close();
+    alert('Entrada #'+result.number+' da NF '+invoice.numero+
+     ' confirmada no Supabase. A conta a pagar foi registrada uma única vez. O estoque só será atualizado ao confirmar o recebimento.');
+   }).catch(error=>{
+    alert('Não foi possível confirmar a entrada da NF: '+String(error?.message||error)+
+      '. A tela foi preservada. Verifique a sincronização e se a NF já foi vinculada antes de tentar novamente.');
+   }).finally(()=>{if(button)button.disabled=false});
+   return false; // Mantém o formulário aberto até a confirmação real do servidor.
+  }
   const number=Number(db.seq.purchase||1);
   const pur={id:id(),number,...form,status:'aberta',receivedAt:'',accountId:'',
    ...(invoice?{invoiceId:invoice.id}:{})};
