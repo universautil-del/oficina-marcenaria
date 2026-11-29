@@ -148,7 +148,7 @@
           if(supplier)db.purchases=db.purchases.map(p=>p.supplierId===currentId?{...p,supplierNome:next.nome}:p);
         }
         if(save()===false){Object.assign(db,before);return false}
-        if(asSupplier&&typeof context.onSaved==='function')context.onSaved(currentId);
+        if(asSupplier&&typeof context.onSaved==='function'){try{context.onSaved(currentId)}catch{alert('Cadastro salvo. Selecione o fornecedor na lista da entrada.')}}
         return true;
       }catch(err){Object.assign(db,before);throw err}
     },dialog=>{
