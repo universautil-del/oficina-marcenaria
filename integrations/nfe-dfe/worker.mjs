@@ -95,6 +95,11 @@ async function putDocument(cfg,document){
   schema_fiscal:fullAlready?old.schema_fiscal:document.schema_fiscal,
   situacao:(old?.situacao==='cancelada'||document.situacao==='cancelada')?'cancelada':document.situacao
  };
+ if(old){
+  for(const field of ['numero','emitente_nome','emitente_cnpj','emitida_em','valor']){
+   if(record[field]==null||record[field]==='')record[field]=old[field]??null;
+  }
+ }
  if(fullAlready){record.numero=old.numero;record.valor=old.valor;record.destinatario_cnpj=old.destinatario_cnpj;}
  await rest(cfg,'oficina_nfe_dfe?on_conflict=user_id,chave',{method:'POST',body:record,
   extra:{Prefer:'resolution=merge-duplicates,return=minimal'}});
