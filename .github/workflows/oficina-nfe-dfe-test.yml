@@ -1,0 +1,23 @@
+name: OFICINA — Testes do conector fiscal (sem certificado)
+on:
+  pull_request:
+    paths:
+      - "integrations/nfe-dfe/**"
+      - ".github/workflows/oficina-nfe-dfe-test.yml"
+  push:
+    paths:
+      - "integrations/nfe-dfe/**"
+      - ".github/workflows/oficina-nfe-dfe-test.yml"
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --prefix integrations/nfe-dfe --omit=dev --no-audit --no-fund
+      - run: npm test --prefix integrations/nfe-dfe
