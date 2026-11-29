@@ -683,6 +683,100 @@
   }finally{state.busy=false;showStatus()}
  };
 
+
+ // Consulta notas previamente sincronizadas pelo worker A1 protegido no GitHub Actions.
+ // O navegador usa apenas JWT de usuário; nunca recebe PFX, senha ou service_role.
+ state.listFiscalNfe=async function(){
+  if(!SECURE||!state.session||!state.active)throw Error('Faça login no OFICINA para consultar suas notas.');
+  const cnpj=String(db.company?.cnpj||'').replace(/\D/g,'');
+  if(!/^\d{14}$/.test(cnpj))throw Error('Informe o CNPJ em Minha Empresa antes de consultar as notas.');
+  const qs='/rest/v1/oficina_nfe_dfe?destinatario_cnpj=eq.'+cnpj+
+   '&select=chave,nsu,tipo,situacao,numero,emitente_nome,emitente_cnpj,emitida_em,valor,consultada_em'+
+   '&order=consultada_em.desc&limit=100';
+  const docs=await request(qs);
+  const states=await request('/rest/v1/oficina_nfe_sincronizacao?select=cnpj,ultimo_nsu,max_nsu,ultima_consulta_em,proxima_consulta_em,ultimo_status,mensagem&limit=1');
+  const info=Array.isArray(states)?states[0]||null:null;
+  if(info&&info.cnpj!==cnpj)
+   throw Error('O CNPJ configurado na integração fiscal não coincide com Minha Empresa. Não importaremos documentos.');
+  return {documents:Array.isArray(docs)?docs:[],state:info,cnpj};
+ };
+ state.importFiscalNfe=async function(chave){
+  if(!SECURE||!state.session||!state.active||state.paused||state.busy)
+   throw Error('Supabase não está sincronizado. Verifique o status da nuvem.');
+  if(!navigator.onLine)throw Error('É necessário estar online para importar uma NF-e.');
+  if(JSON.stringify(db)!==state.lastSynced)throw Error('Existem alterações aguardando sincronização.');
+  if(!/^\d{44}$/.test(String(chave||'')))throw Error('Chave da NF-e inválida.');
+  const cnpj=String(db.company?.cnpj||'').replace(/\D/g,'');
+  if(!/^\d{14}$/.test(cnpj))throw Error('Cadastre o CNPJ da empresa antes de importar.');
+  if((db.invoices||[]).some(n=>String(n.chave)===chave))
+   throw Error('Esta nota já consta no OFICINA. Use Preparar entrada no cadastro de Notas fiscais.');
+  state.busy=true;
+  clearTimeout(state.timer);
+  let sent=false,confirmed=false;
+  try{
+   const items=await request('/rest/v1/oficina_nfe_dfe?chave=eq.'+encodeURIComponent(chave)+
+    '&select=chave,tipo,situacao,numero,emitente_nome,emitente_cnpj,destinatario_cnpj,emitida_em,valor,itens&limit=1');
+   const item=Array.isArray(items)?items[0]:null;
+   if(!item||item.destinatario_cnpj!==cnpj)throw Error('A NF-e não pertence ao CNPJ configurado.');
+   if(item.situacao==='cancelada')throw Error('NF-e cancelada: a entrada está bloqueada.');
+   if(item.tipo!=='completa'||!Array.isArray(item.itens)||!item.itens.length)
+    throw Error('Apenas resumo disponível. O XML completo depende da SEFAZ e pode exigir manifestação do destinatário.');
+   if(item.itens.length>200)throw Error('A NF-e possui muitos itens; revise o XML em procedimento separado.');
+   const parsed=item.itens.map(line=>({
+    codigo:String(line.codigo||'').slice(0,70),
+    nome:String(line.nome||'').slice(0,180),
+    unidade:String(line.unidade||'').slice(0,20),
+    quantidade:Number(line.quantidade),custo:Number(line.custo)
+   }));
+   if(parsed.some(x=>!x.nome||!Number.isFinite(x.quantidade)||x.quantidade<=0||
+     !Number.isFinite(x.custo)||x.custo<0))
+    throw Error('A NF-e contém materiais ou quantidades que exigem conferência manual.');
+   const remote=await fetchRemote();
+   if(!remote?.data)throw Error('Documento de gestão não encontrado no Supabase.');
+   if(remote.revision!==state.rev){
+    state.paused=true;
+    throw Error('Dados atualizados em outro aparelho. Reabra e sincronize antes de importar.');
+   }
+   const snapshot=JSON.parse(JSON.stringify(remote.data));
+   snapshot.invoices=Array.isArray(snapshot.invoices)?snapshot.invoices:[];
+   if(snapshot.invoices.some(n=>String(n.chave)===chave))
+    throw Error('NF-e já importada em outro aparelho. Não foi criada outra entrada.');
+   snapshot.seq={...snapshot.seq};
+   const number=Number(snapshot.seq.invoice||1);
+   if(!Number.isSafeInteger(number)||number<=0)throw Error('Sequência fiscal interna inválida.');
+   const id=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'fiscal-'+Date.now().toString(36);
+   const invoice={
+    id,number,numero:String(item.numero||''),data:String(item.emitida_em||'').slice(0,10),
+    tipo:'entrada',valor:Number(item.valor)||0,emitente:String(item.emitente_nome||''),
+    emitenteCnpj:String(item.emitente_cnpj||''),destinatario:db.company?.nome||'',
+    chave,origem:'SEFAZ',observacoes:'Importada de NF-e destinada à empresa, via Distribuição DF-e. Verifique situação, unidade, produtos, pagamento e recebimento.',
+    items:parsed
+   };
+   if(!invoice.numero||! /^\d{4}-\d{2}-\d{2}$/.test(invoice.data)||!Number.isFinite(invoice.valor)||invoice.valor<=0)
+    throw Error('Dados essenciais da NF-e incompletos. Confira o XML antes de importar.');
+   snapshot.invoices.push(invoice);snapshot.seq.invoice=number+1;
+   sent=true;
+   const revision=await request('/rest/v1/rpc/ua_atualizar_documento',{
+    method:'POST',body:{p_documento:snapshot,p_revisao_esperada:state.rev}
+   });
+   if(!Number.isSafeInteger(Number(revision))||Number(revision)<=state.rev)
+    throw Error('Servidor não confirmou a importação fiscal.');
+   confirmed=true;
+   setDb(snapshot);state.rev=Number(revision);state.remote={data:snapshot,revision:state.rev};
+   state.lastSynced=JSON.stringify(snapshot);state.paused=false;
+   state.status='Sincronizado — nota fiscal importada para conferência';
+   saveLocalCloud();render('notas');showStatus();
+   return {invoiceId:id,number:invoice.numero};
+  }catch(error){
+   if(!confirmed){
+    if(sent)state.paused=true;
+    state.status=(sent?'Importação sem confirmação: verifique o Supabase antes de repetir: ':'Importação fiscal não realizada: ')+friendlyError(error);
+    showStatus();
+   }
+   throw error;
+  }finally{state.busy=false;showStatus()}
+ };
+
  window.oficinaCloud=state;
  boot();
 })();
