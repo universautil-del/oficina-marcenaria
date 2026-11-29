@@ -201,7 +201,8 @@ export async function run(){
  const cfg=getEnv();
  if(!cfg){console.info('Consulta NF-e não ativada: falta habilitar NFE_SYNC_ENABLED.');return}
  let state=await getState(cfg);
- if(state?.cnpj!==undefined&&state.cnpj!==cfg.cnpj)throw Error('CNPJ difere do registrado no banco; revisão manual necessária.');
+ if(!state)throw Error('Vínculo fiscal autorizado não encontrado para este usuário. Execute a pré-verificação antes de consultar.');
+ if(state.cnpj!==cfg.cnpj)throw Error('CNPJ difere do cadastro fiscal autorizado; revisão manual necessária.');
  if(state?.proxima_consulta_em&&Date.parse(state.proxima_consulta_em)>Date.now()){
   console.info('Consulta adiada para respeitar o intervalo mínimo da SEFAZ.');return;
  }
