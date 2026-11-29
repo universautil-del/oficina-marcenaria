@@ -66,7 +66,7 @@ function launch(){
   const before=toMove.map(({p})=>({p,stock:p.estoque})),oldMovements=db.stockMovements;
   try{
    toMove.forEach(({p,amount})=>{p.estoque=qty(Number(p.estoque)-amount)});
-   const moves=toMove.map(({p,amount})=>({id:id(),batchId:batch,productId:p.id,nome:p.nome,delta:-amount,date:iso(),orderId:order.id,note:'Consumo de produção — Pedido '+(order.number||'')+(note?' — '+note:'')}));
+   const moves=toMove.map(({p,amount})=>({id:id(),batchId:batch,productId:p.id,nome:p.nome,delta:-amount,unitCost:Number(p.custo||0),date:iso(),orderId:order.id,note:'Consumo de produção — Pedido '+(order.number||'')+(note?' — '+note:'')}));
    db.stockMovements=[...oldMovements,...moves];
    if(save()===false)throw Error('Falha ao persistir a operação.');
    dlg.close();render('producao');alert('Consumo registrado localmente: '+moves.length+' movimentação(ões). Aguarde e confira o indicador de sincronização com a nuvem antes de sair ou usar outro dispositivo.');
