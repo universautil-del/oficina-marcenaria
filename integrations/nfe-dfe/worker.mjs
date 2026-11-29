@@ -239,3 +239,5 @@ if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href){
  run().catch(error=>{console.error('Falha na sincronização fiscal: '+String(error?.message||'erro interno').slice(0,180));process.exitCode=1});
 }
 export const testables={validCnpj,nsu15,buildSoap,parseReturn,parseDoc};
+
+export {getEnv,rest,getState,getDocument,checkXml,findTree,val};
