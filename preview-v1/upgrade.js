@@ -25,7 +25,7 @@ function deleteSupplier(sid){if(db.purchases.some(p=>p.supplierId===sid))return 
 function purchasesView(){const q=search.compras.toLowerCase();const list=(db.purchases||[]).slice().reverse().filter(p=>[p.number,p.supplierNome,p.status].some(v=>String(v||'').toLowerCase().includes(q)));const open=db.purchases.filter(p=>p.status==='aberta'),rec=db.purchases.filter(p=>p.status==='recebida');
  content.innerHTML=`${intro('Entrada de Materiais','Registre os materiais recebidos e os que ainda aguardam conferência. O estoque só é atualizado após confirmar a entrada.',`${db.purchases.length} registro(s)`)}<div class="cards cards-three"><div class="card"><div class="label">A receber em estoque</div><div class="value">${open.length}</div><div class="note">Entradas aguardando conferência</div></div><div class="card"><div class="label">Entradas confirmadas</div><div class="value">${rec.length}</div><div class="note">Entradas concluídas</div></div><div class="card"><div class="label">Valor das entradas pendentes</div><div class="value">${money(open.reduce((s,p)=>s+purchaseTotal(p),0))}</div><div class="note">Valor contratado</div></div></div><section class="panel gap-top"><div class="toolbar">${inputSearch('compras')}<div class="actions">${button('+ Nova entrada de materiais','new-purchase','','primary')}</div></div>${table(['Entrada / Data','Fornecedor','Total','Entrega / Situação','Ações'],list.map(p=>td(`<strong>#${p.number}</strong><div class="muted small">${date(p.date)}</div>`,esc(p.supplierNome),money(purchaseTotal(p)),`${purchaseStatus(p)}${p.receivedAt?`<div class="muted small">${date(p.receivedAt)}</div>`:''}`,`<div class="row-actions">${p.status==='aberta'?button('Confirmar entrada','receive-purchase',p.id,'small accent'):''}${p.status==='aberta'?button('Editar','edit-purchase',p.id,'small'):''}${p.status==='aberta'?button('Cancelar','cancel-purchase',p.id,'small danger'):''}${button('Pedido de compra/PDF','print-purchase',p.id,'small')}${button('Detalhes','view-purchase',p.id,'small')}</div>`)),'Nenhuma entrada de materiais registrada.')}</section><p class="footer-note">Ao salvar uma entrada de materiais, uma conta a pagar é registrada. O estoque só aumenta após clicar em “Confirmar entrada”.</p>`;
 }
-function addPurchaseRow(dlg,item={}){const wrap=dlg.querySelector('#purchaseRows');const options=`<option value="">Selecione a matéria-prima</option>`+db.products.filter(p=>p.tipo==='materia').map(p=>`<option value="${esc(p.id)}">${esc(p.nome)} (${esc(p.unidade||'un')})</option>`).join('');const el=document.createElement('div');el.className='purchase-row';el.innerHTML=`<label>Matéria-prima<select data-pur-product required>${options}</select></label><label>Quantidade *<input type="number" min="0.001" step="0.001" data-pur-qty required value="${item.quantidade||1}"></label><label>Custo unitário (R$) *<input type="number" min="0.01" step="0.01" data-pur-cost required value="${item.custo||0}"></label><button type="button" class="btn danger" data-del-purchase>Remover</button>`;wrap.append(el);const sel=el.querySelector('select');if(item.productId)sel.value=item.productId;
+function addPurchaseRow(dlg,item={}){const wrap=dlg.querySelector('#purchaseRows');const options=`<option value="">Selecione a matéria-prima</option>`+db.products.filter(p=>p.tipo==='materia').map(p=>`<option value="${esc(p.id)}">${esc(p.nome)} (${esc(p.unidade||'un')})</option>`).join('');const el=document.createElement('div');el.className='purchase-row';el.innerHTML=`<div class="ua-purchase-material-cell"><label>Matéria-prima<select data-pur-product required>${options}</select></label><button type="button" class="btn small ua-purchase-create-material" data-quick-row-material title="Cadastrar a matéria-prima deste item sem fechar a NF">+ Cadastrar material</button></div><label>Quantidade *<input type="number" min="0.001" step="0.001" data-pur-qty required value="${item.quantidade||1}"></label><label>Custo unitário (R$) *<input type="number" min="0.01" step="0.01" data-pur-cost required value="${item.custo||0}"></label><button type="button" class="btn danger" data-del-purchase>Remover</button>`;wrap.append(el);const sel=el.querySelector('select');if(item.productId)sel.value=item.productId;
  if(item.nfDescricao){
   el.dataset.nfDescricao=String(item.nfDescricao).slice(0,180);
   el.dataset.nfUnidade=String(item.nfUnidade||'').slice(0,20);
@@ -39,7 +39,61 @@ function addPurchaseRow(dlg,item={}){const wrap=dlg.querySelector('#purchaseRows
   const cost=el.querySelector('[data-pur-cost]');
   if(!item.nfDescricao||!(Number(cost.value)>0))cost.value=Number(p?.custo||0);
   calcPurchase(dlg)
- };sel.addEventListener('change',refreshCost);el.querySelectorAll('input').forEach(a=>a.addEventListener('input',()=>calcPurchase(dlg)));el.querySelector('[data-del-purchase]').onclick=()=>{el.remove();calcPurchase(dlg)};if(!item.productId&&!item.nfDescricao&&!Number(item.custo))refreshCost();}
+ };sel.addEventListener('change',refreshCost);el.querySelectorAll('input').forEach(a=>a.addEventListener('input',()=>calcPurchase(dlg)));el.querySelector('[data-del-purchase]').onclick=()=>{el.remove();calcPurchase(dlg)};el.querySelector('[data-quick-row-material]').onclick=()=>quickCreatePurchaseMaterial(dlg,el);if(!item.productId&&!item.nfDescricao&&!Number(item.custo))refreshCost();}
+/* Cadastro rápido contextual: cria a matéria-prima sem perder a nota e seleciona o item na linha de origem. */
+function quickCreatePurchaseMaterial(purchaseDialog,row){
+ if(!purchaseDialog?.isConnected||!row?.isConnected)return;
+ const select=row.querySelector('[data-pur-product]');
+ if(!select)return;
+ const invoiceName=String(row.dataset.nfDescricao||'').trim().slice(0,180);
+ const nfUnit=String(row.dataset.nfUnidade||'').trim().toUpperCase();
+ const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
+ const units={CH:'chapa',CHAPA:'chapa',CHAPAS:'chapa',UN:'un',UND:'un',UNIDADE:'un',PC:'un',PÇ:'un',M:'m',MT:'m',METRO:'m',M2:'m²',M3:'m³',KG:'kg',PAR:'par'};
+ const suggestedUnit=units[nfUnit]||'';
+ const existing=invoiceName?(db.products||[]).find(p=>p.tipo==='materia'&&normalize(p.nome)===normalize(invoiceName)&&(!suggestedUnit||p.unidade===suggestedUnit)):null;
+ if(existing&&confirm('A matéria-prima "'+existing.nome+'" já está cadastrada ('+existing.unidade+'). Deseja utilizá-la nesta linha? Confira a unidade e a quantidade da NF.')){
+  if(![...select.options].some(o=>String(o.value)===String(existing.id)))select.add(new Option(existing.nome+' ('+existing.unidade+')',existing.id));
+  select.value=existing.id;
+  calcPurchase(purchaseDialog);
+  return;
+ }
+ const before=new Set((db.products||[]).map(p=>String(p.id)));
+ const materialDialog=productModal('','materia-entrada');
+ if(!materialDialog)return;
+ const nameField=materialDialog.querySelector('[name="nome"]');
+ const unitField=materialDialog.querySelector('[name="unidade"]');
+ const costField=materialDialog.querySelector('[name="custo"]');
+ if(invoiceName&&nameField){nameField.value=invoiceName;}
+ if(suggestedUnit&&unitField&&[...unitField.options].some(o=>o.value===suggestedUnit))unitField.value=suggestedUnit;
+ else if(nfUnit&&unitField){
+  // RL, CX, PCT etc. não podem ser convertidos sem validação do usuário.
+  const placeholder=document.createElement('option');
+  placeholder.value='';placeholder.textContent='Selecione a unidade (NF: '+nfUnit+')';
+  placeholder.disabled=true;unitField.prepend(placeholder);unitField.value='';
+ }
+ const oldCost=Number(row.querySelector('[data-pur-cost]')?.value);
+ if(costField&&Number.isFinite(oldCost)&&oldCost>=0)costField.value=String(oldCost);
+ if(invoiceName){
+  const notice=document.createElement('p');
+  notice.className='form-note';
+  notice.textContent='Item da NF: '+invoiceName+(nfUnit?' · unidade na NF: '+nfUnit+'. ':'')+
+   (nfUnit&&!suggestedUnit?'Unidade da NF não convertida automaticamente. Escolha a unidade de controle e ajuste quantidade/custo na entrada, se necessário. ':'')+
+   'Confira unidade, conversão, custo e descrição antes de salvar. O saldo inicial será zero; o recebimento atualizará o estoque.';
+  materialDialog.querySelector('h2')?.after(notice);
+ }
+ nameField?.focus();
+ materialDialog.addEventListener('close',()=>{
+  const created=(db.products||[]).find(p=>p.tipo==='materia'&&!before.has(String(p.id)));
+  if(!created||!purchaseDialog.isConnected||!row.isConnected)return;
+  purchaseDialog.querySelectorAll('[data-pur-product]').forEach(dropdown=>{
+   if(![...dropdown.options].some(option=>String(option.value)===String(created.id)))
+    dropdown.add(new Option(created.nome+' ('+(created.unidade||'un')+')',created.id));
+  });
+  select.value=created.id;
+  // Preserva a quantidade e o custo unitário informados na NF; não cria outra linha.
+  calcPurchase(purchaseDialog);
+ },{once:true});
+}
 function calcPurchase(dlg){const val=[...dlg.querySelectorAll('.purchase-row')].reduce((s,r)=>s+(Number(r.querySelector('[data-pur-qty]').value)||0)*(Number(r.querySelector('[data-pur-cost]').value)||0),0);const e=dlg.querySelector('#purchaseTotal');if(e)e.textContent=money(val)}
 function purchaseModal(prefillItems=[],context={}){
  if(!Array.isArray(prefillItems))prefillItems=[];
@@ -165,18 +219,10 @@ function purchaseModal(prefillItems=[],context={}){
   if(select)select.value=supplierId;
   dlg.querySelector('[data-action="add-purchase-row"]').onclick=()=>addPurchaseRow(dlg);
   dlg.querySelector('[data-quick-material]').onclick=()=>{
-   const before=new Set((db.products||[]).map(p=>String(p.id)));
-   const materialDialog=productModal('','materia-entrada');
-   materialDialog?.addEventListener('close',()=>{
-    const added=(db.products||[]).find(p=>p.tipo==='materia'&&!before.has(String(p.id)));
-    if(!added||!dlg.isConnected)return;
-    dlg.querySelectorAll('[data-pur-product]').forEach(select=>{
-     if(![...select.options].some(option=>option.value===String(added.id)))
-      select.add(new Option(added.nome,added.id));
-    });
-    addPurchaseRow(dlg,{productId:added.id,quantidade:1,custo:Number(added.custo)||0});
-    calcPurchase(dlg);
-   },{once:true});
+   const rows=[...dlg.querySelectorAll('.purchase-row')];
+   const target=rows.find(r=>!r.querySelector('[data-pur-product]')?.value)||rows[rows.length-1];
+   if(target)quickCreatePurchaseMaterial(dlg,target);
+   else{addPurchaseRow(dlg);quickCreatePurchaseMaterial(dlg,dlg.querySelector('.purchase-row:last-child'));}
   };
   dlg.querySelector('[data-quick-supplier]').onclick=()=>{
    const before=new Set((db.suppliers||[]).map(p=>String(p.id)));
