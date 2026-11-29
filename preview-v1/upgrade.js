@@ -195,6 +195,23 @@ function purchaseModal(prefillItems=[],context={}){
    return true;
   }
   if(invoice?.purchaseId)throw Error('Esta NF foi vinculada a outra entrada. Atualize a tela.');
+  if(window.UNIVERSA_REQUIRE_AUTH&&invoice&&!editing){
+   const cloud=window.oficinaCloud;
+   if(typeof cloud?.commitInvoicePurchase!=='function')
+    throw Error('A gravação segura da NF não está disponível. Reabra o aplicativo atualizado.');
+   const button=dlg.querySelector('.dialog-actions button[type="submit"]');
+   if(button?.disabled)return false;
+   if(button)button.disabled=true;
+   cloud.commitInvoicePurchase({...form,invoiceId:String(invoice.id)}).then(result=>{
+    if(dlg.isConnected)dlg.close();
+    alert('Entrada #'+result.number+' da NF '+invoice.numero+
+     ' confirmada no Supabase. A conta a pagar foi registrada uma única vez. O estoque só será atualizado ao confirmar o recebimento.');
+   }).catch(error=>{
+    alert('Não foi possível confirmar a entrada da NF: '+String(error?.message||error)+
+      '. A tela foi preservada. Verifique a sincronização e se a NF já foi vinculada antes de tentar novamente.');
+   }).finally(()=>{if(button)button.disabled=false});
+   return false; // Mantém o formulário aberto até a confirmação real do servidor.
+  }
   const number=Number(db.seq.purchase||1);
   const pur={id:id(),number,...form,status:'aberta',receivedAt:'',accountId:'',
    ...(invoice?{invoiceId:invoice.id}:{})};
@@ -211,13 +228,53 @@ function purchaseModal(prefillItems=[],context={}){
   if(save()===false){
    db.purchases=previousPurchases;db.transactions=previousTransactions;db.seq=previousSeq;
    if(invoice)invoice.purchaseId=priorInvoicePurchase;
-   throw Error('Não foi possível gravar a entrada. Nenhum lançamento foi confirmado.');
+   const cloud=window.oficinaCloud;
+   const reason=window.UNIVERSA_REQUIRE_AUTH?
+     (!cloud?.session||!cloud?.active?'A sessão do Supabase não está ativa. Faça login novamente.':
+      cloud.paused?'A sincronização está bloqueada: '+String(cloud.status||'revisão da nuvem pendente').slice(0,200):
+      !navigator.onLine?'O dispositivo está sem internet.':
+      'O navegador não conseguiu guardar a alteração. Confira o espaço disponível e o status da nuvem.'):
+     'Não foi possível salvar os dados neste navegador.';
+   throw Error('A entrada da NF NÃO foi gravada. '+reason+
+    ' Use "Verificar sincronização" nesta tela e tente salvar somente depois da confirmação. Nenhuma nova entrada ou despesa foi criada por esta tentativa.');
   }
   return true;
  },dlg=>{
   const select=dlg.querySelector('[name="supplierId"]');
   if(select)select.value=supplierId;
   dlg.querySelector('[data-action="add-purchase-row"]').onclick=()=>addPurchaseRow(dlg);
+  if(window.UNIVERSA_REQUIRE_AUTH){
+   const footer=dlg.querySelector('.dialog-actions');
+   if(footer){
+    const message=document.createElement('p');
+    message.className='form-note ua-nfe-sync-status';
+    message.setAttribute('role','status');
+    message.setAttribute('aria-live','polite');
+    message.textContent='Antes de salvar a NF, confira o status Sincronizado.';
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='btn small';
+    retry.textContent='Verificar sincronização';
+    retry.title='Verificar se os dados locais e a revisão no Supabase permitem salvar sem conflito';
+    retry.onclick=async()=>{
+     const cloud=window.oficinaCloud;
+     if(!cloud?.retrySafeSynchronization){
+      message.textContent='O módulo de sincronização não está disponível. Reabra o aplicativo atualizado.';
+      return;
+     }
+     retry.disabled=true;
+     message.textContent='Conferindo dados no Supabase, sem alterar a NF...';
+     try{
+      const check=await cloud.retrySafeSynchronization();
+      message.textContent='Sincronização confirmada (revisão '+check.revision+'). Confira os itens e clique em Salvar.';
+     }catch(err){
+      message.textContent='Não foi possível liberar o salvamento: '+String(err?.message||err).slice(0,250)+
+       ' Preserve esta tela e não crie outra entrada até resolver a sincronização.';
+     }finally{retry.disabled=false}
+    };
+    footer.before(message);
+    footer.prepend(retry);
+   }
+  }
   dlg.querySelector('[data-quick-material]').onclick=()=>{
    const rows=[...dlg.querySelectorAll('.purchase-row')];
    const target=rows.find(r=>!r.querySelector('[data-pur-product]')?.value)||rows[rows.length-1];
