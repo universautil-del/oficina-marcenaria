@@ -22,35 +22,61 @@
   if(title)title.textContent=state.loading?'Consultando notas já sincronizadas...':state.message||formatStatus(status);
   const region=container.querySelector('#uaNfeSyncRows');
   if(!region)return;
-  const imported=new Set((db.invoices||[]).map(i=>String(i.chave||'')));
+  const imported=new Map((db.invoices||[]).filter(i=>i.chave).map(i=>[String(i.chave),i]));
   region.innerHTML=docs.length?'<div class="ua-nfe-grid">'+docs.map(doc=>{
-   const already=imported.has(String(doc.chave));
+   const invoice=imported.get(String(doc.chave));
    const full=doc.tipo==='completa';
    const cancelled=doc.situacao==='cancelada';
-   const canImport=full&&!cancelled&&!already;
-   const statusText=cancelled?'Cancelada — não importar':already?'Já cadastrada no OFICINA':full?'XML completo':'Somente resumo — aguardando XML';
+   const purchase=invoice&&(db.purchases||[]).find(p=>String(p.id)===String(invoice.purchaseId||'')||String(p.invoiceId||'')===String(invoice.id));
+   const authorized=doc.situacao==='autorizada';
+   const canImport=full&&authorized&&!invoice;
+   const canLaunch=full&&authorized&&invoice&&invoice.tipo==='entrada'&&!invoice.purchaseId&&!purchase;
+   const statusText=cancelled?'Cancelada — não lançar':purchase?(purchase.status==='recebida'?'Recebida — estoque atualizado':purchase.status==='aberta'?'Lançada — aguardando recebimento':'Entrada já vinculada'):invoice?(invoice.purchaseId?'Vínculo existente — verificar entrada':invoice.tipo==='entrada'?'Importada — lançamento pendente':'Nota já cadastrada'):full?(authorized?'XML completo — pronta para importar':'Situação fiscal a conferir'):'Somente resumo — aguardando XML';
    return '<article class="ua-nfe-item"><div><strong>NF '+escFiscal(doc.numero||'—')+'</strong> · '+
     escFiscal(shortDate(doc.emitida_em))+'</div>'+
     '<div class="ua-nfe-supplier">'+escFiscal(doc.emitente_nome||'Fornecedor não informado')+'</div>'+
     '<div class="ua-nfe-amount">'+brl(doc.valor)+'</div>'+
     '<div class="ua-nfe-status">'+escFiscal(statusText)+'</div>'+
     '<div class="ua-nfe-key">Chave: '+escFiscal(doc.chave)+'</div>'+
-    (canImport?'<button class="btn small primary" type="button" data-import-nfe="'+escFiscal(doc.chave)+'">Importar para conferência</button>':'')+
+    (canImport?'<button class="btn small primary" type="button" data-import-nfe="'+escFiscal(doc.chave)+'">Importar e lançar</button>':
+     canLaunch?'<button class="btn small primary" type="button" data-launch-nfe="'+escFiscal(invoice.id)+'">Continuar lançamento</button>':
+     purchase?'<button class="btn small" type="button" data-view-nfe-purchase="'+escFiscal(purchase.id)+'">Ver entrada</button>':'')+
     '</article>';
   }).join('')+'</div>':'<p class="muted">Nenhuma nota consultada até o momento. Configure a integração e execute o robô fiscal no GitHub Actions. A consulta pode retornar apenas resumos até a manifestação do destinatário.</p>';
   region.querySelectorAll('[data-import-nfe]').forEach(button=>button.onclick=async()=>{
    const chave=button.dataset.importNfe;
-   if(!confirm('Importar esta NF-e ao OFICINA para revisar fornecedor, matérias-primas, quantidades e custos? Isso não cria despesa nem altera estoque.'))return;
+   if(!confirm('Importar e lançar esta NF-e? Confira fornecedor, materiais, quantidades, unidades, custos e vencimento antes de salvar. O estoque só muda ao confirmar o recebimento.'))return;
    const cloud=window.oficinaCloud;
    if(!cloud?.importFiscalNfe)return alert('Reabra o aplicativo para habilitar a importação protegida.');
    button.disabled=true;
+   let out;
    try{
-    const out=await cloud.importFiscalNfe(chave);
-    alert('NF '+out.number+' importada. Agora confira os itens antes de salvar a entrada de materiais.');
-    if(typeof prepareInvoicePurchase==='function')prepareInvoicePurchase(out.invoiceId);
-   }catch(error){alert('Importação não concluída: '+String(error?.message||error).slice(0,280))}
-   finally{button.disabled=false}
+    out=await cloud.importFiscalNfe(chave);
+   }catch(error){
+    alert('Importação não concluída: '+String(error?.message||error).slice(0,280));
+    return;
+   }finally{button.disabled=false}
+   // Importação foi confirmada no servidor; não confundir falha do formulário com falha de importação.
+   try{openLaunch(out.invoiceId)}
+   catch(error){alert('NF '+out.number+' importada. Para continuar sem duplicar, use Continuar lançamento. '+String(error?.message||error).slice(0,220))}
   });
+  region.querySelectorAll('[data-launch-nfe]').forEach(button=>button.onclick=()=>{
+   try{openLaunch(button.dataset.launchNfe)}catch(error){alert(String(error?.message||error))}
+  });
+  region.querySelectorAll('[data-view-nfe-purchase]').forEach(button=>button.onclick=()=>{
+   try{if(typeof viewPurchase!=='function')throw Error('Consulta de entrada indisponível. Atualize o OFICINA.');viewPurchase(button.dataset.viewNfePurchase)}
+   catch(error){alert(String(error?.message||error))}
+  });
+
+ }
+ function openLaunch(invoiceId){
+  const invoice=(db.invoices||[]).find(n=>String(n.id)===String(invoiceId));
+  if(!invoice||invoice.tipo!=='entrada')throw Error('Nota de entrada não encontrada.');
+  const purchase=(db.purchases||[]).find(p=>String(p.id)===String(invoice.purchaseId||'')||String(p.invoiceId||'')===String(invoice.id));
+  if(purchase){if(typeof viewPurchase!=='function')throw Error('Entrada já vinculada. Consulte Entrada de Materiais.');return viewPurchase(purchase.id)}
+  if(invoice.purchaseId)throw Error('Nota com vínculo existente. Confira a entrada antes de continuar.');
+  if(typeof prepareInvoicePurchase!=='function')throw Error('Formulário de lançamento indisponível. Reabra o OFICINA.');
+  return prepareInvoicePurchase(invoice.id);
  }
  async function refresh(section){
   if(state.loading)return;
@@ -72,7 +98,7 @@
   section.id='uaNfeSyncPanel';
   section.className='panel gap-top ua-nfe-sync';
   section.innerHTML='<div class="ua-nfe-heading"><div><h3>NF-e emitidas para meu CNPJ</h3>'+
-   '<p class="muted">Consulta automática ao serviço de distribuição da SEFAZ, usando A1 protegido no servidor. Importação e recebimento sempre mediante conferência.</p></div>'+
+   '<p class="muted">Consulta automática ao serviço de distribuição da SEFAZ, usando A1 protegido no servidor. Use Importar e lançar para abrir a conferência dos materiais. Salve a entrada e confirme o recebimento físico separadamente.</p></div>'+
    '<div class="ua-nfe-actions"><button type="button" class="btn primary" id="uaNfeRefresh">Atualizar lista</button>'+
    '<a class="btn" target="_blank" rel="noopener noreferrer" href="'+github+'">Executar consulta fiscal</a></div></div>'+
    '<p class="ua-nfe-sync-info" role="status" id="uaNfeSyncStatus"></p>'+
