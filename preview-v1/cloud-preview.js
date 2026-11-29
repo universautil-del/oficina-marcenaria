@@ -407,7 +407,7 @@
      throw Error('Saldo não reservado insuficiente: '+product.nome+' (disponível '+Math.max(0,free)+').');
     product.estoque=round3(stock-amount);
     const unique=()=>('consumo-'+(typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)));
-    moves.push({id:unique(),batchId:payload.batchId,productId:pid,nome:product.nome,delta:-amount,date:new Date().toISOString().slice(0,10),orderId:order.id,note:'Consumo adicional — Pedido '+(order.number||'')+(payload.note?' — '+String(payload.note).slice(0,300):'')});
+    moves.push({id:unique(),batchId:payload.batchId,productId:pid,nome:product.nome,delta:-amount,unitCost:Number(product.custo||0),date:new Date().toISOString().slice(0,10),orderId:order.id,note:'Consumo adicional — Pedido '+(order.number||'')+(payload.note?' — '+String(payload.note).slice(0,300):'')});
    }
    snapshot.stockMovements.push(...moves);
    serverRequested=true;
