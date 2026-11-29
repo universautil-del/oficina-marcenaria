@@ -29,3 +29,9 @@ Formulário em **Produção > + Consumo de materiais** para registrar consumo **
 - Não há integração automatizada de estorno/edição deste lote.
 - Não há bloqueio transacional servidor contra submissão concorrente em dois aparelhos. Não liberar em produção sem validar conflitos e recuperação.
 - Não habilitar em `main` sem homologação.
+
+## Situação da publicação
+- O recurso é carregado apenas em `preview-v1/index.html`, destinado a testes com dados fictícios.
+- O acesso autenticado de produção (`preview-v1/seguro.html`) permanece sem o novo script.
+- Testes simulados do formulário: baixa de dois materiais, agregação de material repetido, bloqueio de saldo insuficiente e de reservas, rollback de falha de gravação e cancelamento — todos passaram em 28/11/2026.
+- A publicação **não significa homologação de produção**. A sincronização em Supabase real e os testes no navegador ainda são pendências.
