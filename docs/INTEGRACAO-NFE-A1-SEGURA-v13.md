@@ -14,7 +14,7 @@ O certificado e sua senha existem **somente nos secrets do GitHub Actions**, nun
    - `OFICINA_CNPJ`: os **14 dígitos** do CNPJ destinatário cadastrado em Minha Empresa.
    - `OFICINA_SUPABASE_USER_ID`: UUID do usuário do OFICINA em **Supabase → Authentication → Users**. Não é o CNPJ.
    - `OFICINA_SUPABASE_URL`: `https://SEU-PROJETO.supabase.co`.
-   - `OFICINA_SUPABASE_SERVICE_ROLE_KEY`: chave `service_role` secreta obtida do projeto. **Nunca usar no navegador ou public-cloud-config.js**.
+   - `OFICINA_SUPABASE_SECRET_KEY`: chave secreta nova `sb_secret_...` criada em **Supabase → Project Settings → API Keys**. **Nunca usar no navegador ou public-cloud-config.js**.
    - `OFICINA_A1_PFX_BASE64`: conteúdo base64 do arquivo A1 `.pfx`/`.p12`, sem cabeçalhos PEM.
    - `OFICINA_A1_PASSWORD`: senha do certificado A1.
 4. No Windows PowerShell local (não envie o resultado a ninguém), converta o A1 para base64 com:
