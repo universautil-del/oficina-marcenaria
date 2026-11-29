@@ -1,0 +1,33 @@
+/* OFICINA v1.3 — relatório gerencial Previsto x Realizado por pedido */
+.ua-cost-panel{margin-top:18px}
+.ua-cost-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.ua-cost-head h3{margin:0 0 6px}
+.ua-cost-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ua-cost-label{font-weight:650;display:block;font-size:13px;margin:12px 0 6px}
+#uaCostOrder{display:block;width:100%;padding:10px 12px;border:1px solid #c7d5ca;border-radius:9px;background:#fff;font:inherit;max-width:740px;color:#233a2c}
+.ua-cost-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.ua-cost-kpis>div{background:#f4f7f3;border:1px solid #e2e9e2;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:5px}
+.ua-cost-kpis span{font-size:12px;color:#53645a}
+.ua-cost-kpis strong{font-size:20px;color:#183e2c;font-variant-numeric:tabular-nums}
+.ua-cost-kpis small{font-size:11px;color:#64736a}
+.ua-cost-tag{padding:10px 13px;background:#fff8e8;border:1px solid #e9d6af;border-radius:8px;margin:12px 0;font-size:13px}
+.ua-cost-table{overflow:auto;margin:14px 0}
+.ua-cost-table table{width:100%;border-collapse:collapse;min-width:530px}
+.ua-cost-table th,.ua-cost-table td{padding:10px;border-bottom:1px solid #e4e8e4;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+.ua-cost-table th:first-child,.ua-cost-table td:first-child{text-align:left}
+.ua-cost-table th{background:#f1f5f1}
+.ua-cost-table .ua-cost-total>*{font-weight:750;border-top:2px solid #b7cdb7}
+.ua-cost-high{color:#ae3e21;font-weight:650}
+.ua-cost-est{font-size:10px;color:#95632b}
+.ua-cost-detail{padding:8px 0;border-top:1px solid #e3e9e3}
+.ua-cost-detail summary{cursor:pointer;font-weight:650;padding:8px 0}
+.ua-cost-notes{font-size:12px;color:#536b58;line-height:1.5;margin-top:14px}
+.ua-cost-notes p{margin:5px 0}
+.ua-cost-modal{width:min(680px,95vw);max-height:90vh;overflow:auto;border:1px solid #cbd8cc;border-radius:12px;padding:22px}
+.ua-cost-modal::backdrop{background:#2032269c}
+.ua-cost-modal label{display:block;font-size:13px;font-weight:650;margin:12px 0}
+.ua-cost-modal input,.ua-cost-modal select{width:100%;display:block;padding:9px 11px;margin-top:5px;border:1px solid #bfcec2;border-radius:7px;font:inherit}
+.ua-cost-modal .dialog-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.ua-cost-warning{color:#92531d;font-weight:600}
+@media(max-width:900px){.ua-cost-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:540px){.ua-cost-kpis{grid-template-columns:1fr 1fr;gap:8px}.ua-cost-kpis strong{font-size:16px}.ua-cost-kpis>div{padding:9px}.ua-cost-actions .btn{flex:1 1 45%}}

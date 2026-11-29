@@ -407,7 +407,7 @@
      throw Error('Saldo não reservado insuficiente: '+product.nome+' (disponível '+Math.max(0,free)+').');
     product.estoque=round3(stock-amount);
     const unique=()=>('consumo-'+(typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)));
-    moves.push({id:unique(),batchId:payload.batchId,productId:pid,nome:product.nome,delta:-amount,date:new Date().toISOString().slice(0,10),orderId:order.id,note:'Consumo adicional — Pedido '+(order.number||'')+(payload.note?' — '+String(payload.note).slice(0,300):'')});
+    moves.push({id:unique(),batchId:payload.batchId,productId:pid,nome:product.nome,delta:-amount,unitCost:Number(product.custo||0),date:new Date().toISOString().slice(0,10),orderId:order.id,note:'Consumo adicional — Pedido '+(order.number||'')+(payload.note?' — '+String(payload.note).slice(0,300):'')});
    }
    snapshot.stockMovements.push(...moves);
    serverRequested=true;
@@ -597,6 +597,86 @@
    if(!confirmed){
     if(sent)state.paused=true;
     state.status=(sent?'Resultado do recebimento não confirmado; confira o servidor antes de repetir: ':'Recebimento bloqueado: ')+friendlyError(error);
+    showStatus();
+   }
+   throw error;
+  }finally{state.busy=false;showStatus()}
+ };
+
+
+ // Orçamento e gastos gerenciais por pedido: confirmação única no Supabase com CAS.
+ // Não cria despesas financeiras nem altera produtos, pedidos ou estoque.
+ state.commitOrderCostAnalytics=async function(payload){
+  if(!SECURE||!state.active||!state.session||state.paused||state.busy)
+   throw Error('Faça login e confirme Sincronizado antes de registrar os custos.');
+  if(!navigator.onLine)throw Error('Conexão necessária para registrar custos por pedido.');
+  if(JSON.stringify(db)!==state.lastSynced)
+   throw Error('Existem mudanças aguardando sincronização. Confira a nuvem antes de continuar.');
+  const action=String(payload?.action||'');
+  if(!['budget','expense','deleteExpense'].includes(action))throw Error('Ação gerencial inválida.');
+  const raw=payload.item||{},orderId=String(raw.orderId||'');
+  if(!orderId||!raw.id)throw Error('Pedido ou lançamento não identificado.');
+  const categorySet=new Set(['maoObra','transporte','instalacao','outros']);
+  const money2=n=>Math.round((Number(n)+Number.EPSILON)*100)/100;
+  const validAmount=n=>Number.isFinite(Number(n))&&Number(n)>=0&&Number(n)<=999999999;
+  if(action==='budget'){
+   for(const key of ['materiais','maoObra','transporte','instalacao','outros']){
+    if(!validAmount(raw[key]))throw Error('Custo previsto inválido: '+key);
+   }
+  }else if(action==='expense'){
+   if(!categorySet.has(raw.category)||!String(raw.description||'').trim()||
+    !/^\d{4}-\d{2}-\d{2}$/.test(String(raw.date||''))||!validAmount(raw.amount)||Number(raw.amount)<=0)
+    throw Error('Informe um gasto válido de mão de obra, transporte, instalação ou outros.');
+  }
+  state.busy=true;clearTimeout(state.timer);
+  let sent=false,confirmed=false;
+  try{
+   const remote=await fetchRemote();
+   if(!remote?.data)throw Error('Dados não localizados no Supabase.');
+   if(remote.revision!==state.rev){
+    state.paused=true;
+    throw Error('Outro aparelho alterou os registros. Recarregue a revisão antes de atualizar os custos.');
+   }
+   if(JSON.stringify(db)!==state.lastSynced)
+    throw Error('Alterações pendentes no aparelho. Sincronize antes de continuar.');
+   const next=JSON.parse(JSON.stringify(remote.data));
+   if(!next.orders.some(o=>String(o.id)===orderId))
+    throw Error('Pedido não encontrado no Supabase.');
+   next.orderCostBudgets=Array.isArray(next.orderCostBudgets)?next.orderCostBudgets:[];
+   next.orderCostEntries=Array.isArray(next.orderCostEntries)?next.orderCostEntries:[];
+   if(action==='budget'){
+    next.orderCostBudgets=next.orderCostBudgets.filter(b=>String(b.orderId)!==orderId);
+    const record={id:String(raw.id),orderId,date:String(raw.date||''),updatedAt:String(raw.updatedAt||'')};
+    for(const key of ['materiais','maoObra','transporte','instalacao','outros'])record[key]=money2(raw[key]);
+    next.orderCostBudgets.push(record);
+   }else if(action==='expense'){
+    const item={id:String(raw.id),orderId,category:String(raw.category),
+     description:String(raw.description).trim().slice(0,180),date:String(raw.date),amount:money2(raw.amount)};
+    const current=next.orderCostEntries.find(e=>String(e.id)===item.id);
+    if(current&&String(current.orderId)!==orderId)throw Error('O lançamento pertence a outro pedido.');
+    next.orderCostEntries=next.orderCostEntries.filter(e=>String(e.id)!==item.id);
+    next.orderCostEntries.push(item);
+   }else{
+    if(next.orderCostEntries.some(e=>String(e.id)===String(raw.id)&&String(e.orderId)!==orderId))
+     throw Error('O lançamento pertence a outro pedido.');
+    next.orderCostEntries=next.orderCostEntries.filter(e=>String(e.id)!==String(raw.id)||String(e.orderId)!==orderId);
+   }
+   sent=true;
+   const revision=await request('/rest/v1/rpc/ua_atualizar_documento',{
+    method:'POST',body:{p_documento:next,p_revisao_esperada:state.rev}
+   });
+   if(!Number.isSafeInteger(Number(revision))||Number(revision)<=state.rev)
+    throw Error('Servidor não confirmou a alteração dos custos.');
+   confirmed=true;
+   setDb(next);state.rev=Number(revision);state.remote={data:next,revision:state.rev};
+   state.lastSynced=JSON.stringify(next);state.paused=false;
+   state.status='Sincronizado — custos do pedido atualizados';
+   saveLocalCloud();render('relatorios');showStatus();
+   return {ok:true,revision:state.rev};
+  }catch(error){
+   if(!confirmed){
+    if(sent)state.paused=true;
+    state.status=(sent?'Envio de custo sem confirmação; verifique o Supabase antes de repetir: ':'Custo não salvo: ')+friendlyError(error);
     showStatus();
    }
    throw error;
