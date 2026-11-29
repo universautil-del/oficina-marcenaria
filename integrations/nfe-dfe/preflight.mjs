@@ -42,12 +42,14 @@ export async function check(env=process.env){
  await query(cfg,'oficina_nfe_dfe?select=chave&limit=1');
  await query(cfg,'oficina_nfe_sincronizacao?select=user_id&limit=1');
  console.info('OK: tabelas fiscais acessíveis no Supabase, sem inserir documentos.');
- const data=await query(cfg,'universalartes_preview_backups?user_id=eq.'+
-  encodeURIComponent(cfg.userId)+'&select=data&limit=1');
- if(data.length!==1||!data[0]?.data?.company)throw Error('Documento do OFICINA não encontrado para esse User ID.');
- const registered=String(data[0].data.company.cnpj||'').replace(/\D/g,'');
+ // A conta de serviço fiscal não tem acesso ao documento privado de gestão.
+ // O administrador vincula previamente o usuário e o CNPJ na tabela fiscal.
+ const data=await query(cfg,'oficina_nfe_sincronizacao?user_id=eq.'+
+  encodeURIComponent(cfg.userId)+'&select=cnpj&limit=1');
+ if(data.length!==1)throw Error('Vínculo fiscal não encontrado para esse User ID. Confira o UID e o cadastro fiscal autorizado.');
+ const registered=String(data[0].cnpj||'').replace(/\D/g,'');
  if(registered!==cfg.cnpj)
-  throw Error('O CNPJ de Minha Empresa não coincide com o secret OFICINA_CNPJ. Corrija antes de ativar.');
+  throw Error('O CNPJ do cadastro fiscal autorizado não coincide com o secret OFICINA_CNPJ. Corrija antes de ativar.');
  console.info('OK: usuário do OFICINA encontrado e CNPJ corresponde ao destinatário configurado.');
  console.info('PRÉ-VERIFICAÇÃO APROVADA. Nenhuma consulta foi enviada à SEFAZ.');
 }

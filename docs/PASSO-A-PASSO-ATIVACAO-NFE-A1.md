@@ -47,6 +47,8 @@ Acesse https://github.com/universautil-del/oficina-marcenaria/settings/variables
 | `NFE_SYNC_ENABLED` | `false` (**mantenha falso até a pré-verificação ser aprovada**) |
 
 ## Etapa 4 — Testar segurança SEM consultar a SEFAZ
+
+O administrador precisa vincular o UID e CNPJ conferidos ao cadastro `oficina_nfe_sincronizacao` antes do teste. No projeto OFICINA em produção este vínculo foi criado e conferido em 29/11/2026. Não conceda ao serviço fiscal leitura de `universalartes_preview_backups`. O teste compara o UID e o CNPJ dos segredos ao vínculo fiscal autorizado. Em caso de alteração do titular, peça revisão administrativa desse vínculo antes de novas consultas.
 1. Abra **GitHub → Actions → OFICINA — Verificar configuração da NF-e (sem consultar SEFAZ)**.
 2. Clique **Run workflow**, escolha a branch **main** e confirme.
 3. Abra a execução e confira os resultados:

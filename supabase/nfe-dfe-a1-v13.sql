@@ -46,4 +46,7 @@ create policy oficina_nfe_dfe_read_own on public.oficina_nfe_dfe
 drop policy if exists oficina_nfe_sync_read_own on public.oficina_nfe_sincronizacao;
 create policy oficina_nfe_sync_read_own on public.oficina_nfe_sincronizacao
  for select to authenticated using (user_id = (select auth.uid()));
+-- Permissões mínimas para o serviço fiscal, sem conceder leitura do documento de gestão.
+grant select,insert,update on public.oficina_nfe_dfe to service_role;
+grant select,insert,update on public.oficina_nfe_sincronizacao to service_role;
 commit;
