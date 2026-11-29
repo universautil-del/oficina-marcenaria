@@ -175,6 +175,30 @@
    synchronized:!!(state.active&&!state.paused&&remote&&state.rev===remote.revision&&JSON.stringify(db)===state.lastSynced)};
  }
  state.inspectConnection=inspectConnection;
+ // Recupera uma sessão pausada somente se o servidor ainda estiver na mesma revisão.
+ // Não descarta alterações locais, não sobrescreve outra sessão nem cria lançamentos.
+ state.retrySafeSynchronization=async function(){
+  if(!SECURE||!state.session||!state.active)throw Error('Sessão do OFICINA não está autenticada. Entre novamente antes de salvar a NF.');
+  if(state.busy)throw Error('Há uma sincronização em andamento. Confira o indicador antes de continuar.');
+  if(!navigator.onLine)throw Error('Sem conexão com a internet. Não é possível gravar a entrada.');
+  const remote=await fetchRemote();
+  if(!remote)throw Error('Documento não localizado no Supabase. Não recrie a NF ou o financeiro.');
+  if(remote.revision!==state.rev){
+   state.paused=true;
+   state.status='Conflito: a nuvem está na revisão '+remote.revision+' e este aparelho na '+state.rev+'. Preserve seus dados e reconcilie antes de continuar.';
+   showStatus();
+   throw Error(state.status);
+  }
+  // Com a revisão igual, a operação de gravação por CAS ainda protege mudanças concorrentes.
+  state.paused=false;
+  const dirty=JSON.stringify(db)!==state.lastSynced;
+  if(dirty)await flush();
+  if(state.paused||JSON.stringify(db)!==state.lastSynced)
+   throw Error(state.status||'A sincronização ainda não foi confirmada pelo servidor.');
+  state.status='Sincronizado — pronto para conferir e salvar a entrada';
+  showStatus();
+  return {revision:state.rev,synchronized:true};
+ };
  function logout(){
   const wasActive=state.active;
   if(state.active&&JSON.stringify(db)!==state.lastSynced&&!confirm('Existem alterações não sincronizadas. Ao sair elas podem ser perdidas. Deseja continuar?'))return;
