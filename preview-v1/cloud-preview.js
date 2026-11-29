@@ -429,6 +429,95 @@
   }finally{state.busy=false;showStatus()}
  };
 
+ // Grava uma entrada de NF e sua conta a pagar numa única revisão confirmada no Supabase.
+ // Não altera o estoque: somente Confirmar recebimento o fará, pelo fluxo existente.
+ state.commitInvoicePurchase=async function(payload){
+  if(!SECURE||!state.active||!state.session||state.paused||state.busy)
+   throw Error('O Supabase não está pronto para gravar. Use Verificar sincronização na NF.');
+  if(!navigator.onLine)throw Error('Conecte-se à internet para confirmar a entrada da NF.');
+  if(JSON.stringify(db)!==state.lastSynced)
+   throw Error('Existem mudanças locais aguardando sincronização. Use Verificar sincronização na NF.');
+  if(!payload||typeof payload!=='object'||!payload.invoiceId||!payload.supplierId||
+     !Array.isArray(payload.items)||!payload.items.length||payload.items.length>200)
+   throw Error('Dados da entrada da nota fiscal incompletos.');
+  const rows=payload.items.map(item=>({
+   productId:String(item.productId||''),
+   quantidade:Number(item.quantidade),
+   custo:Number(item.custo),
+   ...(item.nfDescricao?{nfDescricao:String(item.nfDescricao).slice(0,180),nfUnidade:String(item.nfUnidade||'').slice(0,20)}:{})
+  }));
+  if(rows.some(item=>!item.productId||!Number.isFinite(item.quantidade)||item.quantidade<=0||
+       !Number.isFinite(item.custo)||item.custo<0))
+   throw Error('Confira o material, quantidade e custo de cada linha da NF.');
+  if(new Set(rows.map(item=>item.productId)).size!==rows.length)
+   throw Error('Uma matéria-prima está selecionada em mais de uma linha. Agrupe ou cadastre materiais distintos.');
+  state.busy=true;
+  clearTimeout(state.timer);
+  let sent=false,confirmed=false;
+  try{
+   const remote=await fetchRemote();
+   if(!remote||!remote.data)throw Error('Documento da empresa não encontrado no servidor.');
+   if(remote.revision!==state.rev){
+    state.paused=true;
+    throw Error('O estoque ou financeiro foi atualizado em outro aparelho. Verifique a sincronização antes de salvar.');
+   }
+   const snapshot=JSON.parse(JSON.stringify(remote.data));
+   snapshot.purchases=Array.isArray(snapshot.purchases)?snapshot.purchases:[];
+   const invoice=(snapshot.invoices||[]).find(i=>String(i.id)===String(payload.invoiceId)&&i.tipo==='entrada');
+   if(!invoice)throw Error('NF de entrada não localizada no Supabase. Confira o cadastro da nota.');
+   if(invoice.purchaseId)throw Error('Esta nota fiscal já está vinculada a uma entrada. Não registre novamente.');
+   const supplier=(snapshot.suppliers||[]).find(x=>String(x.id)===String(payload.supplierId));
+   if(!supplier)throw Error('Fornecedor não encontrado no Supabase. Confira o cadastro e a sincronização.');
+   if(rows.some(row=>!snapshot.products.some(p=>String(p.id)===row.productId&&p.tipo==='materia')))
+    throw Error('Uma das matérias-primas ainda não foi sincronizada no Supabase.');
+   const date=String(payload.date||''),dueDate=String(payload.dueDate||'');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))
+    throw Error('Datas de entrada ou vencimento inválidas.');
+   const round2=n=>Math.round((n+Number.EPSILON)*100)/100;
+   const total=round2(rows.reduce((sum,item)=>sum+item.quantidade*item.custo,0));
+   if(!Number.isFinite(total)||total<=0)throw Error('Valor total da NF inválido.');
+   const number=Number(snapshot.seq?.purchase||1);
+   if(!Number.isSafeInteger(number)||number<1)throw Error('Sequência de entradas inválida. Confira os cadastros.');
+   const uid=()=>typeof crypto!=='undefined'&&typeof crypto.randomUUID==='function'?
+    crypto.randomUUID():('nf-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
+   const purchaseId=uid(),accountId=uid();
+   const record={
+    id:purchaseId,number,supplierId:supplier.id,supplierNome:supplier.nome,
+    date,dueDate,referencia:String(payload.referencia||'').slice(0,120),items:rows,
+    status:'aberta',receivedAt:'',accountId,invoiceId:invoice.id
+   };
+   const payable={
+    id:accountId,kind:'pagar',purchaseId,orderId:'',
+    descricao:'Entrada de Materiais #'+number+' · '+supplier.nome,
+    dueDate,valor:total,payments:[]
+   };
+   snapshot.purchases.push(record);
+   snapshot.transactions.push(payable);
+   snapshot.seq={...snapshot.seq,purchase:number+1};
+   invoice.purchaseId=purchaseId;
+   sent=true;
+   const revision=await request('/rest/v1/rpc/ua_atualizar_documento',{
+    method:'POST',body:{p_documento:snapshot,p_revisao_esperada:state.rev}
+   });
+   if(!Number.isSafeInteger(Number(revision))||Number(revision)<=state.rev)
+    throw Error('A resposta do servidor não confirmou a revisão.');
+   confirmed=true;
+   setDb(snapshot);
+   state.rev=Number(revision);state.remote={data:snapshot,revision:state.rev};
+   state.lastSynced=JSON.stringify(snapshot);state.paused=false;
+   state.status='Sincronizado — entrada de NF confirmada no servidor';
+   saveLocalCloud();render(location.hash.slice(1)||'compras');showStatus();
+   return {purchaseId,number,total,invoiceId:invoice.id,revision:state.rev};
+  }catch(error){
+   if(!confirmed){
+    if(sent)state.paused=true;
+    state.status=(sent?'Resultado da NF sem confirmação — verifique antes de repetir: ':'Entrada da NF bloqueada: ')+friendlyError(error);
+    showStatus();
+   }
+   throw error;
+  }finally{state.busy=false;showStatus()}
+ };
+
  window.oficinaCloud=state;
  boot();
 })();
