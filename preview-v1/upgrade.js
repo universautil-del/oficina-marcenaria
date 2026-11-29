@@ -135,7 +135,12 @@ function purchaseModal(prefillItems=[],context={}){
  if(invoiceItems.length>200)throw Error('NF-e com mais de 200 itens. Divida e confira antes de registrar.');
  const editingItems=editing?(editing.items||[]).map(row=>({...row})):[];
  const proposed=editing?editingItems:fromInvoice.length?fromInvoice:prefillItems;
- const supplierGuess=invoice&&!editing?(db.suppliers||[]).filter(p=>normalize(p.nome)===normalize(invoice.emitente)):[];
+ const supplierGuess=invoice&&!editing?(db.suppliers||[]).filter(p=>{
+  const fiscalCnpj=String(invoice.emitenteCnpj||'').replace(/\D/g,'');
+  const registeredCnpj=String(p.doc||p.cnpj||'').replace(/\D/g,'');
+  return (fiscalCnpj.length===14&&registeredCnpj===fiscalCnpj)||
+   normalize(p.nome)===normalize(invoice.emitente);
+ }):[];
  const supplierId=editing?.supplierId||(supplierGuess.length===1?supplierGuess[0].id:'');
  const shownDate=editing?.date||invoice?.data||iso();
  const dueDate=editing?.dueDate||invoice?.vencimento||invoice?.data||iso();

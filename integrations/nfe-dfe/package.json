@@ -1,0 +1,14 @@
+{
+  "name": "oficina-nfe-distribuicao",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Sincronização protegida de NF-e destinadas à marcenaria, via SEFAZ e A1",
+  "scripts": {
+    "sync": "node worker.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.2.5"
+  }
+}

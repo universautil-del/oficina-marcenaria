@@ -1,0 +1,14 @@
+/* OFICINA — NF-e recebidas: interface responsiva, sem dados de A1 em DOM */
+.ua-nfe-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.ua-nfe-heading h3{margin:0 0 6px}
+.ua-nfe-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ua-nfe-actions a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.ua-nfe-sync-info{background:#f3f6f0;border:1px solid #d5dfd4;border-radius:8px;padding:10px;font-size:12px;color:#3c5843;line-height:1.5}
+.ua-nfe-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ua-nfe-item{border:1px solid #e1e9e1;background:#fcfdfb;border-radius:10px;padding:13px;display:flex;flex-direction:column;align-items:flex-start;gap:7px}
+.ua-nfe-supplier{font-size:13px;font-weight:600}
+.ua-nfe-amount{font-size:19px;color:#1e5237;font-weight:700}
+.ua-nfe-status{font-size:12px;color:#735423}
+.ua-nfe-key{font-size:10px;color:#61766a;overflow-wrap:anywhere}
+.ua-nfe-item button{margin-top:6px}
+@media(max-width:700px){.ua-nfe-grid{grid-template-columns:1fr}.ua-nfe-actions{width:100%}.ua-nfe-actions .btn{flex:1 1 auto;justify-content:center}}
