@@ -474,7 +474,8 @@
    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))
     throw Error('Datas de entrada ou vencimento inválidas.');
    const round2=n=>Math.round((n+Number.EPSILON)*100)/100;
-   const total=round2(rows.reduce((sum,item)=>sum+item.quantidade*item.custo,0));
+   const frete=purchaseExtraAmount(payload.frete),outrasDespesas=purchaseExtraAmount(payload.outrasDespesas);
+   const total=purchaseTotal({items:rows,frete,outrasDespesas});
    if(!Number.isFinite(total)||total<=0)throw Error('Valor total da NF inválido.');
    const number=Number(snapshot.seq?.purchase||1);
    if(!Number.isSafeInteger(number)||number<1)throw Error('Sequência de entradas inválida. Confira os cadastros.');
@@ -483,7 +484,7 @@
    const purchaseId=uid(),accountId=uid();
    const record={
     id:purchaseId,number,supplierId:supplier.id,supplierNome:supplier.nome,
-    date,dueDate,referencia:String(payload.referencia||'').slice(0,120),items:rows,
+    date,dueDate,referencia:String(payload.referencia||'').slice(0,120),items:rows,frete,outrasDespesas,
     status:'aberta',receivedAt:'',accountId,invoiceId:invoice.id
    };
    const payable={
@@ -722,6 +723,16 @@
   if(item.emitente_cnpj&&profile.doc!==String(item.emitente_cnpj))throw Error('Emitente divergente no XML.');
   return profile;
  };
+ state.fiscalInvoiceExtras=async function(chave){
+  if(!SECURE||!state.active||!state.session||!navigator.onLine)throw Error('Entre no OFICINA e conecte-se à internet.');
+  if(!/^\d{44}$/.test(String(chave||'')))throw Error('Chave fiscal inválida.');
+  const cnpj=String(db.company?.cnpj||'').replace(/\D/g,'');
+  if(!/^\d{14}$/.test(cnpj))throw Error('Confira o CNPJ de Minha Empresa.');
+  const rows=await request('/rest/v1/oficina_nfe_dfe?chave=eq.'+encodeURIComponent(chave)+'&destinatario_cnpj=eq.'+encodeURIComponent(cnpj)+'&select=chave,tipo,destinatario_cnpj,xml_original&limit=1');
+  const item=rows?.[0];
+  if(!item||item.destinatario_cnpj!==cnpj||item.tipo!=='completa'||!item.xml_original)return null;
+  return invoiceExtrasFromXml(item.xml_original,chave);
+ };
  state.importFiscalNfe=async function(chave){
   if(!SECURE||!state.session||!state.active||state.paused||state.busy)
    throw Error('Supabase não está sincronizado. Verifique o status da nuvem.');
@@ -770,7 +781,7 @@
    const invoice={
     id,number,numero:String(item.numero||''),data:String(item.emitida_em||'').slice(0,10),
     tipo:'entrada',valor:Number(item.valor)||0,emitente:String(item.emitente_nome||''),
-    emitenteCnpj:String(item.emitente_cnpj||''),emitenteDados:item.xml_original?supplierProfileFromNfeXml(item.xml_original,chave):undefined,destinatario:db.company?.nome||'',
+    emitenteCnpj:String(item.emitente_cnpj||''),emitenteDados:item.xml_original?supplierProfileFromNfeXml(item.xml_original,chave):undefined,custosAdicionais:item.xml_original?invoiceExtrasFromXml(item.xml_original,chave):undefined,destinatario:db.company?.nome||'',
     chave,origem:'SEFAZ',observacoes:'Importada de NF-e destinada à empresa, via Distribuição DF-e. Verifique situação, unidade, produtos, pagamento e recebimento.',
     items:parsed
    };
