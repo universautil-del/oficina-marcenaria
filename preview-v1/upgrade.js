@@ -13,7 +13,26 @@ function setupExtras(){
  const d=new Date();reportTo=iso().slice(0,7);d.setMonth(d.getMonth()-5);reportFrom=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
 }
 function getSupplier(id){return (db.suppliers||[]).find(s=>s.id===id)}
-function purchaseTotal(p){return round((p.items||[]).reduce((s,i)=>s+Number(i.quantidade||0)*Number(i.custo||0),0))}
+function purchaseSubtotal(p){return round((p.items||[]).reduce((s,i)=>s+Number(i.quantidade||0)*Number(i.custo||0),0))}
+function purchaseExtraAmount(value){
+ const n=Number(value??0);
+ if(!Number.isFinite(n)||n<0||n>999999999||Math.abs(n*100-Math.round(n*100))>0.0001)throw Error('Informe frete e outras despesas em reais, com até duas casas decimais e sem valores negativos.');
+ return round(n);
+}
+function purchaseTotal(p){return round(purchaseSubtotal(p)+purchaseExtraAmount(p.frete)+purchaseExtraAmount(p.outrasDespesas))}
+function purchaseCostBreakdown(p){return '<p>Subtotal dos itens: '+money(purchaseSubtotal(p))+'<br>Frete: '+money(p.frete||0)+'<br>Outras despesas: '+money(p.outrasDespesas||0)+'</p>'}
+function invoiceExtrasFromXml(raw,expectedKey=''){
+ if(typeof raw!=='string'||raw.length>2000000||/<!\s*(?:DOCTYPE|ENTITY)/i.test(raw))throw Error('XML fiscal inválido.');
+ const xml=new DOMParser().parseFromString(raw,'application/xml');
+ if(xml.getElementsByTagName('parsererror').length)throw Error('XML fiscal inválido.');
+ const info=xml.getElementsByTagNameNS('*','infNFe')[0];
+ if(!info||expectedKey&&String(info.getAttribute('Id')||'').replace(/^NFe/,'')!==expectedKey)throw Error('XML não corresponde à NF selecionada.');
+ const child=(node,k)=>node&&[...node.children].find(el=>el.localName===k);
+ const total=child(child(info,'total'),'ICMSTot');
+ if(!total)return null;
+ const read=k=>purchaseExtraAmount(child(total,k)?.textContent?.trim()||0);
+ return {frete:read('vFrete'),outrasDespesas:read('vOutro')};
+}
 function purchaseStatus(p){return p.status==='recebida'?pill('Recebida','success'):p.status==='cancelada'?pill('Cancelada','danger'):pill('Aguardando entrega','warn')}
 function supplierOptions(){return (db.suppliers||[]).slice().sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-BR')).map(s=>`<option value="${esc(s.id)}">${esc(s.nome)}</option>`).join('')}
 function suppliersView(){const q=search.fornecedores.toLowerCase();const suppliers=(db.suppliers||[]).filter(s=>[s.nome,s.doc,s.telefone,s.cidade].some(v=>String(v||'').toLowerCase().includes(q)));
@@ -94,7 +113,16 @@ function quickCreatePurchaseMaterial(purchaseDialog,row){
   calcPurchase(purchaseDialog);
  },{once:true});
 }
-function calcPurchase(dlg){const val=[...dlg.querySelectorAll('.purchase-row')].reduce((s,r)=>s+(Number(r.querySelector('[data-pur-qty]').value)||0)*(Number(r.querySelector('[data-pur-cost]').value)||0),0);const e=dlg.querySelector('#purchaseTotal');if(e)e.textContent=money(val)}
+function calcPurchase(dlg){
+ const items=[...dlg.querySelectorAll('.purchase-row')].map(r=>({quantidade:Number(r.querySelector('[data-pur-qty]').value)||0,custo:Number(r.querySelector('[data-pur-cost]').value)||0}));
+ const p={items,frete:dlg.querySelector('[name="frete"]')?.value||0,outrasDespesas:dlg.querySelector('[name="outrasDespesas"]')?.value||0};
+ const subtotal=dlg.querySelector('#purchaseSubtotal'),total=dlg.querySelector('#purchaseTotal'),diff=dlg.querySelector('#purchaseInvoiceDifference');
+ if(subtotal)subtotal.textContent=money(purchaseSubtotal(p));
+ try{
+  const value=purchaseTotal(p);if(total)total.textContent=money(value);
+  if(diff){const d=round(Number(diff.dataset.invoiceTotal)-value);diff.textContent=Math.abs(d)<=.01?'Total confere com a NF-e.':'Diferença para a NF-e (NF menos entrada): '+money(d)+'. Confira frete, despesas, descontos e impostos.'}
+ }catch(err){if(total)total.textContent='—';if(diff)diff.textContent=err.message;}
+}
 // Dados do emitente somente do XML da NF; não usar o endereço do destinatário.
 function supplierProfileFromNfeXml(raw,expectedKey=''){
  if(typeof raw!=='string'||raw.length>2000000||/<!\s*(?:DOCTYPE|ENTITY)/i.test(raw))throw Error('XML fiscal inválido.');
@@ -204,6 +232,7 @@ function purchaseModal(prefillItems=[],context={}){
  const shownDate=editing?.date||invoice?.data||iso();
  const dueDate=editing?.dueDate||invoice?.vencimento||invoice?.data||iso();
  const reference=editing?.referencia||invoice?.numero||'';
+ const extras=editing||invoice?.custosAdicionais||{};
  const fields='<div class="form-grid">'+
   '<label>Fornecedor *<select name="supplierId" required><option value="">Selecione um fornecedor</option>'+supplierOptions()+
   '</select><button type="button" class="btn small" data-quick-supplier style="margin-top:8px">'+(invoice?'+ Cadastrar fornecedor da NF':'+ Novo fornecedor')+'</button></label>'+
@@ -215,7 +244,14 @@ function purchaseModal(prefillItems=[],context={}){
   '<h3 class="form-section">Materiais da entrada</h3><div id="purchaseRows"></div><p>'+
    button('+ Adicionar material','add-purchase-row','','small')+
    '<button type="button" class="btn small" data-quick-material style="margin-left:8px">+ Cadastrar matéria-prima</button></p>'+
+  '<h3 class="form-section">Custos adicionais</h3>'+
+  '<div class="form-grid"><label>Frete (R$)<input type="number" name="frete" min="0" max="999999999" step="0.01" value="'+esc(extras.frete??0)+'" required></label>'+
+  '<label>Outras despesas (R$)<input type="number" name="outrasDespesas" min="0" max="999999999" step="0.01" value="'+esc(extras.outrasDespesas??0)+'" required></label></div>'+
+  (invoice?'<p><button type="button" class="btn small" data-load-invoice-extras>Preencher custos do XML da NF-e</button></p>':'')+
+  '<p class="muted small">Frete e outras despesas integram a conta a pagar desta entrada. Informe somente valores ainda não incluídos no custo dos itens. Não são rateados automaticamente no estoque.</p>'+
+  '<div class="purchase-total">Subtotal dos itens: <strong id="purchaseSubtotal">'+money(0)+'</strong></div>'+
   '<div class="purchase-total">Total da entrada: <strong id="purchaseTotal">'+money(0)+'</strong></div>'+
+  (invoice?'<p id="purchaseInvoiceDifference" class="form-note" role="status" data-invoice-total="'+esc(invoice.valor)+'"></p>':'')+
   '<p class="form-note">Os itens, quantidades e custos são editáveis. A conta a pagar é criada/atualizada ao salvar; o estoque só aumenta após confirmar o recebimento.</p>';
  const title=editing?'Editar entrada de materiais #'+editing.number:
   invoice?'Conferir entrada da NF '+invoice.numero:'Nova entrada de materiais';
@@ -234,11 +270,11 @@ function purchaseModal(prefillItems=[],context={}){
   const sup=getSupplier(v.supplierId);
   if(!sup)throw Error('Fornecedor não encontrado.');
   const form={supplierId:sup.id,supplierNome:sup.nome,date:String(v.date),dueDate:String(v.dueDate),
-   referencia:String(v.referencia||'').trim(),items};
+   referencia:String(v.referencia||'').trim(),items,frete:purchaseExtraAmount(v.frete),outrasDespesas:purchaseExtraAmount(v.outrasDespesas)};
   const total=purchaseTotal(form);
   if(!(total>0))throw Error('Informe um valor total maior que zero.');
-  if(invoice&&!editing&&Math.abs(total-Number(invoice.valor))>.01){
-   if(!confirm('O total dos materiais ('+money(total)+') difere do total da NF ('+
+  if(invoice&&Math.abs(total-Number(invoice.valor))>.01){
+   if(!confirm('O total da entrada ('+money(total)+') difere do total da NF ('+
     money(invoice.valor)+'). Verifique frete, impostos, quantidades e custos. Deseja continuar com os valores revisados?'))return false;
   }
   if(editing){
@@ -253,7 +289,7 @@ function purchaseModal(prefillItems=[],context={}){
    account.descricao='Entrada de Materiais #'+editing.number+' · '+sup.nome;
    account.dueDate=form.dueDate;account.valor=total;
    if(save()===false){
-    Object.assign(editing,backup);Object.assign(account,backupAccount);
+    Object.assign(editing,backup);for(const k of ['frete','outrasDespesas'])if(!Object.hasOwn(backup,k))delete editing[k];Object.assign(account,backupAccount);
     throw Error('Falha ao salvar a edição. Entrada e financeiro foram preservados.');
    }
    return true;
@@ -349,6 +385,20 @@ function purchaseModal(prefillItems=[],context={}){
   dlg.querySelector('[data-quick-supplier]').onclick=e=>{
    if(invoice)return quickInvoiceSupplier(dlg,invoice,e.currentTarget);
    supplierModal('',{onSaved:id=>selectPurchaseSupplier(dlg,id)});
+  };
+  for(const name of ['frete','outrasDespesas'])dlg.querySelector('[name="'+name+'"]')?.addEventListener('input',()=>calcPurchase(dlg));
+  const loadExtras=dlg.querySelector('[data-load-invoice-extras]');
+  if(loadExtras)loadExtras.onclick=async()=>{
+   loadExtras.disabled=true;
+   try{
+    const data=invoice.custosAdicionais||(invoice.chave&&await window.oficinaCloud?.fiscalInvoiceExtras?.(invoice.chave));
+    if(!data)throw Error('XML completo não disponível. Informe os valores da NF manualmente.');
+    const frete=purchaseExtraAmount(data.frete),outras=purchaseExtraAmount(data.outrasDespesas);
+    if(!dlg.isConnected)return;
+    if(!confirm('Preencher valores do XML: Frete '+money(frete)+' e Outras despesas '+money(outras)+'? Os valores atuais desses campos serão substituídos.'))return;
+    dlg.querySelector('[name="frete"]').value=frete;dlg.querySelector('[name="outrasDespesas"]').value=outras;calcPurchase(dlg);
+   }catch(error){alert(String(error?.message||error))}
+   finally{loadExtras.disabled=false}
   };
   const validated=(proposed||[]).filter(row=>
    (!row.productId||db.products.some(p=>p.id===row.productId&&uaIsPurchaseProduct(p)))&&
@@ -470,11 +520,11 @@ function printPurchaseOrder(pid){
   '<br><strong>Situação:</strong> '+esc(p.status||'aberta')+'</p>'+
   '<table><thead><tr><th>Material</th><th>Quantidade</th><th>Unidade</th><th>Preço unitário</th><th>Total</th></tr></thead>'+
    '<tbody>'+lines+'</tbody></table>'+
-  '<h2>Total: '+money(purchaseTotal(p))+'</h2>'+
+  purchaseCostBreakdown(p)+'<h2>Total: '+money(purchaseTotal(p))+'</h2>'+
   '<p>Conferir quantidades, especificações e condições antes da compra/recebimento.</p>'+
   '<div class="sign"><div>'+signature+'UNIVERSA ART DESIGN · Responsável</div></div>');
 }
-function viewPurchase(pid){const p=db.purchases.find(x=>x.id===pid);if(!p)return;const rows=p.items.map(i=>td(esc(getProduct(i.productId)?.nome||'Produto não encontrado'),dec(i.quantidade),money(i.custo),money(i.quantidade*i.custo)));openModal('Entrada #'+p.number,`<p><strong>Fornecedor:</strong> ${esc(p.supplierNome)}<br><strong>Data:</strong> ${date(p.date)}<br><strong>Vencimento:</strong> ${date(p.dueDate)}<br><strong>Referência:</strong> ${esc(p.referencia||'—')}<br><strong>Situação:</strong> ${esc(p.status)}</p>${table(['Matéria-prima','Qtd.','Custo unit.','Subtotal'],rows)}<h3>Total: ${money(purchaseTotal(p))}</h3>`,()=>true)}
+function viewPurchase(pid){const p=db.purchases.find(x=>x.id===pid);if(!p)return;const rows=p.items.map(i=>td(esc(getProduct(i.productId)?.nome||'Produto não encontrado'),dec(i.quantidade),money(i.custo),money(i.quantidade*i.custo)));openModal('Entrada #'+p.number,`<p><strong>Fornecedor:</strong> ${esc(p.supplierNome)}<br><strong>Data:</strong> ${date(p.date)}<br><strong>Vencimento:</strong> ${date(p.dueDate)}<br><strong>Referência:</strong> ${esc(p.referencia||'—')}<br><strong>Situação:</strong> ${esc(p.status)}</p>${table(['Produto / item','Qtd.','Custo unit.','Subtotal'],rows)}${purchaseCostBreakdown(p)}<h3>Total: ${money(purchaseTotal(p))}</h3>`,()=>true)}
 function duplicateQuote(qid){
  const q=getQuote(qid);if(!q)return;
  if(!confirm('Duplicar orçamento '+(q.controlCode||'#'+q.number)+' criando outro orçamento aberto?'))return;
