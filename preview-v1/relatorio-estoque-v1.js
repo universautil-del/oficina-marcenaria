@@ -19,7 +19,7 @@
  }
  function records(data){
   return (Array.isArray(data?.products)?data.products:[])
-   .filter(p=>p&&p.tipo==='materia')
+   .filter(p=>p&&uaIsStockProduct(p))
    .map(p=>{
     const saldo=num(p.estoque);
     const unit=num(p.custo);
