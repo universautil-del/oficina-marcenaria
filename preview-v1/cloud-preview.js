@@ -398,7 +398,7 @@
     throw Error('O pedido precisa estar em produção e com a baixa inicial concluída.');
    const moves=[];
    for(const [pid,amount] of batches){
-    const product=snapshot.products.find(p=>String(p.id)===pid&&p.tipo==='materia');
+    const product=snapshot.products.find(p=>String(p.id)===pid&&uaIsStockProduct(p));
     if(!product)throw Error('Material não localizado no cadastro.');
     const stock=Number(product.estoque);
     const reserved=round3(snapshot.orders.filter(o=>o.status==='confirmado'&&o.stockState==='reservado').reduce((sum,o)=>sum+(o.materials||[]).filter(m=>String(m.productId)===pid).reduce((s,m)=>s+Number(m.quantidade||0),0),0));
@@ -468,7 +468,7 @@
    if(invoice.purchaseId)throw Error('Esta nota fiscal já está vinculada a uma entrada. Não registre novamente.');
    const supplier=(snapshot.suppliers||[]).find(x=>String(x.id)===String(payload.supplierId));
    if(!supplier)throw Error('Fornecedor não encontrado no Supabase. Confira o cadastro e a sincronização.');
-   if(rows.some(row=>!snapshot.products.some(p=>String(p.id)===row.productId&&p.tipo==='materia')))
+   if(rows.some(row=>!snapshot.products.some(p=>String(p.id)===row.productId&&uaIsPurchaseProduct(p))))
     throw Error('Uma das matérias-primas ainda não foi sincronizada no Supabase.');
    const date=String(payload.date||''),dueDate=String(payload.dueDate||'');
    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))
@@ -555,13 +555,14 @@
    const round2=n=>Math.round((Number(n)+Number.EPSILON)*100)/100;
    const lines=[];
    for(const item of entries){
-    const product=snapshot.products.find(p=>String(p.id)===String(item.productId)&&p.tipo==='materia');
+    const product=snapshot.products.find(p=>String(p.id)===String(item.productId)&&uaIsPurchaseProduct(p));
     const quantity=Number(item.quantidade),cost=Number(item.custo);
     if(!product||!Number.isFinite(quantity)||quantity<=0||
        !Number.isFinite(cost)||cost<0||Math.abs(quantity-round3(quantity))>0.0000001)
      throw Error('Material, quantidade ou custo inválido na entrada. Edite a entrada antes de confirmar.');
     if(products.has(product.id))throw Error('Matéria-prima repetida na entrada. Corrija antes de receber.');
     products.add(product.id);
+    if(product.tipo==='tributos'){product.custo=round2(cost);continue;}
     const previous=Number(product.estoque),previousCost=Number(product.custo||0);
     if(!Number.isFinite(previous)||previous<0||!Number.isFinite(previousCost)||previousCost<0)
      throw Error('Estoque ou custo inválido de '+String(product.nome||'um material')+'.');
@@ -590,7 +591,7 @@
    setDb(snapshot);state.rev=Number(revision);
    state.remote={data:snapshot,revision:state.rev};
    state.lastSynced=JSON.stringify(snapshot);state.paused=false;
-   state.status='Sincronizado — entrada recebida e estoque atualizado';
+   state.status='Sincronizado — entrada recebida; estoque dos itens físicos atualizado';
    saveLocalCloud();render('compras');showStatus();
    return {alreadyReceived:false,number:purchase.number,count:movements.length};
   }catch(error){
