@@ -25,7 +25,7 @@ function deleteSupplier(sid){if(db.purchases.some(p=>p.supplierId===sid))return 
 function purchasesView(){const q=search.compras.toLowerCase();const list=(db.purchases||[]).slice().reverse().filter(p=>[p.number,p.supplierNome,p.status].some(v=>String(v||'').toLowerCase().includes(q)));const open=db.purchases.filter(p=>p.status==='aberta'),rec=db.purchases.filter(p=>p.status==='recebida');
  content.innerHTML=`${intro('Entrada de Materiais','Registre os materiais recebidos e os que ainda aguardam conferência. O estoque é atualizado somente depois de clicar em “Receber / Atualizar estoque” na entrada salva.',`${db.purchases.length} registro(s)`)}<div class="cards cards-three"><div class="card"><div class="label">A receber em estoque</div><div class="value">${open.length}</div><div class="note">Entradas aguardando conferência</div></div><div class="card"><div class="label">Entradas confirmadas</div><div class="value">${rec.length}</div><div class="note">Entradas concluídas</div></div><div class="card"><div class="label">Valor das entradas pendentes</div><div class="value">${money(open.reduce((s,p)=>s+purchaseTotal(p),0))}</div><div class="note">Valor contratado</div></div></div><section class="panel gap-top"><div class="toolbar">${inputSearch('compras')}<div class="actions">${button('+ Nova entrada de materiais','new-purchase','','primary')}</div></div>${table(['Entrada / Data','Fornecedor','Total','Entrega / Situação','Ações'],list.map(p=>td(`<strong>#${p.number}</strong><div class="muted small">${date(p.date)}</div>`,esc(p.supplierNome),money(purchaseTotal(p)),`${purchaseStatus(p)}${p.receivedAt?`<div class="muted small">${date(p.receivedAt)}</div>`:''}`,`<div class="row-actions">${p.status==='aberta'?button('Receber / Atualizar estoque','receive-purchase',p.id,'small accent'):''}${p.status==='aberta'?button('Editar','edit-purchase',p.id,'small'):''}${p.status==='aberta'?button('Cancelar','cancel-purchase',p.id,'small danger'):''}${button('Pedido de compra/PDF','print-purchase',p.id,'small')}${button('Detalhes','view-purchase',p.id,'small')}</div>`)),'Nenhuma entrada de materiais registrada.')}</section><p class="footer-note">Ao salvar uma entrada de materiais, uma conta a pagar é registrada. O estoque só aumenta após clicar em “Receber / Atualizar estoque”.</p>`;
 }
-function addPurchaseRow(dlg,item={}){const wrap=dlg.querySelector('#purchaseRows');const options=`<option value="">Selecione a matéria-prima</option>`+db.products.filter(p=>p.tipo==='materia').map(p=>`<option value="${esc(p.id)}">${esc(p.nome)} (${esc(p.unidade||'un')})</option>`).join('');const el=document.createElement('div');el.className='purchase-row';el.innerHTML=`<div class="ua-purchase-material-cell"><label>Matéria-prima<select data-pur-product required>${options}</select></label><button type="button" class="btn small ua-purchase-create-material" data-quick-row-material title="Cadastrar a matéria-prima deste item sem fechar a NF">+ Cadastrar material</button></div><label>Quantidade *<input type="number" min="0.001" step="0.001" data-pur-qty required value="${item.quantidade||1}"></label><label>Custo unitário (R$) *<input type="number" min="0.01" step="0.01" data-pur-cost required value="${item.custo||0}"></label><button type="button" class="btn danger" data-del-purchase>Remover</button>`;wrap.append(el);const sel=el.querySelector('select');if(item.productId)sel.value=item.productId;
+function addPurchaseRow(dlg,item={}){const wrap=dlg.querySelector('#purchaseRows');const options=`<option value="">Selecione o item</option>`+db.products.filter(p=>uaIsPurchaseProduct(p)).map(p=>`<option value="${esc(p.id)}">${esc(p.nome)} (${esc(p.unidade||'un')})</option>`).join('');const el=document.createElement('div');el.className='purchase-row';el.innerHTML=`<div class="ua-purchase-material-cell"><label>Produto / item<select data-pur-product required>${options}</select></label><button type="button" class="btn small ua-purchase-create-material" data-quick-row-material title="Cadastrar o item sem fechar a NF">+ Cadastrar material</button></div><label>Quantidade *<input type="number" min="0.001" step="0.001" data-pur-qty required value="${item.quantidade||1}"></label><label>Custo unitário (R$) *<input type="number" min="0.01" step="0.01" data-pur-cost required value="${item.custo||0}"></label><button type="button" class="btn danger" data-del-purchase>Remover</button>`;wrap.append(el);const sel=el.querySelector('select');if(item.productId)sel.value=item.productId;
  if(item.nfDescricao){
   el.dataset.nfDescricao=String(item.nfDescricao).slice(0,180);
   el.dataset.nfUnidade=String(item.nfUnidade||'').slice(0,20);
@@ -50,7 +50,7 @@ function quickCreatePurchaseMaterial(purchaseDialog,row){
  const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
  const units={CH:'chapa',CHAPA:'chapa',CHAPAS:'chapa',UN:'un',UND:'un',UNIDADE:'un',PC:'un',PÇ:'un',M:'m',MT:'m',METRO:'m',M2:'m²',M3:'m³',KG:'kg',PAR:'par'};
  const suggestedUnit=units[nfUnit]||'';
- const existing=invoiceName?(db.products||[]).find(p=>p.tipo==='materia'&&normalize(p.nome)===normalize(invoiceName)&&(!suggestedUnit||p.unidade===suggestedUnit)):null;
+ const existing=invoiceName?(db.products||[]).find(p=>uaIsPurchaseProduct(p)&&normalize(p.nome)===normalize(invoiceName)&&(!suggestedUnit||p.unidade===suggestedUnit)):null;
  if(existing&&confirm('A matéria-prima "'+existing.nome+'" já está cadastrada ('+existing.unidade+'). Deseja utilizá-la nesta linha? Confira a unidade e a quantidade da NF.')){
   if(![...select.options].some(o=>String(o.value)===String(existing.id)))select.add(new Option(existing.nome+' ('+existing.unidade+')',existing.id));
   select.value=existing.id;
@@ -83,7 +83,7 @@ function quickCreatePurchaseMaterial(purchaseDialog,row){
  }
  nameField?.focus();
  materialDialog.addEventListener('close',()=>{
-  const created=(db.products||[]).find(p=>p.tipo==='materia'&&!before.has(String(p.id)));
+  const created=(db.products||[]).find(p=>uaIsPurchaseProduct(p)&&!before.has(String(p.id)));
   if(!created||!purchaseDialog.isConnected||!row.isConnected)return;
   purchaseDialog.querySelectorAll('[data-pur-product]').forEach(dropdown=>{
    if(![...dropdown.options].some(option=>String(option.value)===String(created.id)))
@@ -172,13 +172,13 @@ function purchaseModal(prefillItems=[],context={}){
  if(context.invoiceId&&!editing&&invoice.purchaseId)
   throw Error('Esta NF já está vinculada à entrada #'+
    ((db.purchases||[]).find(p=>p.id===invoice.purchaseId)?.number||'?')+'.');
- if(!db.products.some(p=>p.tipo==='materia')){
+ if(!db.products.some(p=>uaIsPurchaseProduct(p))){
   const before=new Set((db.products||[]).map(p=>String(p.id)));
   const materialDialog=productModal('','materia-entrada');
   materialDialog?.querySelector?.('h2')?.insertAdjacentHTML?.('afterend',
    '<p class="form-note">Para continuar com a entrada, cadastre uma matéria-prima. O estoque só será atualizado quando confirmar o recebimento.</p>');
   materialDialog?.addEventListener('close',()=>{
-   const added=(db.products||[]).find(p=>p.tipo==='materia'&&!before.has(String(p.id)));
+   const added=(db.products||[]).find(p=>uaIsPurchaseProduct(p)&&!before.has(String(p.id)));
    if(added)setTimeout(()=>purchaseModal([...prefillItems,{productId:added.id,quantidade:1,custo:Math.max(0,Number(added.custo)||0)}],context),0);
   },{once:true});
   return materialDialog;
@@ -186,7 +186,7 @@ function purchaseModal(prefillItems=[],context={}){
  const normalize=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
  const invoiceItems=invoice&&!editing?(invoice.items||[]):[];
  const fromInvoice=invoiceItems.slice(0,200).map(line=>{
-  const matches=db.products.filter(p=>p.tipo==='materia'&&normalize(p.nome)===normalize(line.nome));
+  const matches=db.products.filter(p=>uaIsPurchaseProduct(p)&&normalize(p.nome)===normalize(line.nome));
   const nfu=normalize(line.unidade);
   const units={un:'un',und:'un',unidade:'un',unidades:'un',pc:'un',peca:'un',
    chapa:'chapa',chapas:'chapa',ch:'chapa',m:'m',mt:'m',metro:'m',metros:'m',
@@ -226,11 +226,11 @@ function purchaseModal(prefillItems=[],context={}){
    custo:round(row.querySelector('[data-pur-cost]')?.value),
    ...(row.dataset.nfDescricao?{nfDescricao:row.dataset.nfDescricao,nfUnidade:row.dataset.nfUnidade||''}:{})
   }));
-  if(!items.length||items.some(i=>!getProduct(i.productId)||getProduct(i.productId)?.tipo!=='materia'||
+  if(!items.length||items.some(i=>!getProduct(i.productId)||!uaIsPurchaseProduct(getProduct(i.productId))||
    !Number.isFinite(i.quantidade)||!(i.quantidade>0)||!Number.isFinite(i.custo)||!(i.custo>=0)))
-   throw Error('Vincule cada item da NF a uma matéria-prima e confira quantidades e custos não negativos.');
+   throw Error('Vincule cada item da NF a um produto cadastrado e confira quantidades e custos não negativos.');
   if(new Set(items.map(i=>i.productId)).size!==items.length)
-   throw Error('O mesmo material aparece mais de uma vez. Agrupe a quantidade antes de salvar a entrada.');
+   throw Error('O mesmo produto aparece mais de uma vez. Agrupe a quantidade antes de salvar a entrada.');
   const sup=getSupplier(v.supplierId);
   if(!sup)throw Error('Fornecedor não encontrado.');
   const form={supplierId:sup.id,supplierNome:sup.nome,date:String(v.date),dueDate:String(v.dueDate),
@@ -351,7 +351,7 @@ function purchaseModal(prefillItems=[],context={}){
    supplierModal('',{onSaved:id=>selectPurchaseSupplier(dlg,id)});
   };
   const validated=(proposed||[]).filter(row=>
-   (!row.productId||db.products.some(p=>p.id===row.productId&&p.tipo==='materia'))&&
+   (!row.productId||db.products.some(p=>p.id===row.productId&&uaIsPurchaseProduct(p)))&&
    Number(row.quantidade)>0&&Number.isFinite(Number(row.custo))&&Number(row.custo)>=0);
   if(validated.length)validated.forEach(row=>addPurchaseRow(dlg,row));
   else addPurchaseRow(dlg);
@@ -393,10 +393,10 @@ function receivePurchase(pid){
  const p=db.purchases.find(x=>x.id===pid);
  if(!p||p.status!=='aberta')return alert('Esta entrada já foi confirmada ou cancelada.');
  const items=(p.items||[]).map(i=>({product:getProduct(i.productId),qty:Number(i.quantidade),cost:Number(i.custo)}));
- if(!items.length||items.some(i=>!i.product||i.product.tipo!=='materia'||!Number.isFinite(i.qty)||i.qty<=0||!Number.isFinite(i.cost)||i.cost<0))
+ if(!items.length||items.some(i=>!i.product||!uaIsPurchaseProduct(i.product)||!Number.isFinite(i.qty)||i.qty<=0||!Number.isFinite(i.cost)||i.cost<0))
   return alert('Entrada inválida: confira todos os materiais, quantidades e custos antes de confirmar.');
  if(new Set(items.map(i=>i.product.id)).size!==items.length)return alert('Entrada contém material duplicado. Revise os itens antes de receber.');
- if(!confirm('Confirmar recebimento da entrada #'+p.number+'? Todos os materiais serão adicionados ao estoque uma única vez. Confira quantidades e unidades antes.'))return;
+ if(!confirm('Confirmar recebimento da entrada #'+p.number+'? Os itens físicos serão adicionados ao estoque uma única vez. Tributos não movimentam estoque. Confira quantidades e unidades antes.'))return;
  if(window.UNIVERSA_REQUIRE_AUTH){
   if(uaRecebimentoInFlight.has(pid))return alert('Esta entrada já está sendo conferida no servidor. Não repita a operação.');
   const cloud=window.oficinaCloud;
@@ -415,6 +415,7 @@ function receivePurchase(pid){
  const previousProducts=db.products.map(x=>({...x})),previousMovements=db.stockMovements;
  const previousStatus=p.status,previousDate=p.receivedAt;
  for(const {product,qty,cost} of items){
+  if(product.tipo==='tributos'){product.custo=round(cost);continue;}
   const before=Number(product.estoque)||0,next=Math.round((before+qty)*1000)/1000;
   product.custo=round((before*Number(product.custo||0)+qty*cost)/next);
   product.estoque=next;
@@ -497,7 +498,7 @@ function reportsView(){const r=reportRows();const pending=db.transactions.filter
  content.querySelectorAll('#reportFrom,#reportTo').forEach(el=>el.addEventListener('change',e=>{if(e.target.id==='reportFrom')reportFrom=e.target.value;else reportTo=e.target.value;if(reportFrom>reportTo){alert('O período inicial deve ser anterior ao final.');reportFrom=reportTo;}reportsView()}));window.universaArtKardex?.bind?.(content);window.universaArtRelatorioEstoque?.bind?.(content);window.universaArtRelatorioFinanceiro?.bind?.(content);window.universaArtCustoPedido?.bind?.(content);}
 function exportReportCsv(){const r=reportRows();const rows=r.orders.map(o=>[o.number,o.clientNome,date(o.date),statusText[o.status]||o.status,dec(orderTotal(o))]);exportCsv(`oficina-relatorio-${reportFrom}-a-${reportTo}.csv`,['Pedido','Cliente','Data','Situação','Total'],rows)}
 function printReport(){const r=reportRows();openPrint(`Relatório gerencial · ${reportFrom} a ${reportTo}`,`<p><strong>Vendas:</strong> ${money(r.sales)} · <strong>Recebido:</strong> ${money(r.revenue)} · <strong>Pago:</strong> ${money(r.expense)} · <strong>Saldo do período:</strong> ${money(r.revenue-r.expense)}</p>${table(['Pedido','Cliente','Data','Status','Valor'],r.orders.map(o=>td('#'+o.number,esc(o.clientNome),date(o.date),esc(statusText[o.status]||o.status),money(orderTotal(o)))))}<p style="font-size:12px">Valores calculados dos dados locais do navegador.</p>`)}
-function dashboardUpgrade(){const active=db.orders.filter(o=>!['entregue','cancelado'].includes(o.status)),month=db.orders.filter(o=>o.status!=='cancelado'&&o.date.slice(0,7)===todayMonth()),receivables=db.transactions.filter(t=>t.kind==='receber'),payables=db.transactions.filter(t=>t.kind==='pagar'),due=receivables.reduce((s,t)=>s+balance(t),0),owed=payables.reduce((s,t)=>s+balance(t),0),received=receivables.reduce((s,t)=>s+cashReceived(t),0),paid=payables.reduce((s,t)=>s+cashReceived(t),0);const low=db.products.filter(p=>p.tipo==='materia'&&p.estoque<=p.minimo);const overdue=active.filter(o=>deliveryInfo(o).type==='danger');const pastDue=db.transactions.filter(t=>t.dueDate<iso()&&balance(t)>.005).length;
+function dashboardUpgrade(){const active=db.orders.filter(o=>!['entregue','cancelado'].includes(o.status)),month=db.orders.filter(o=>o.status!=='cancelado'&&o.date.slice(0,7)===todayMonth()),receivables=db.transactions.filter(t=>t.kind==='receber'),payables=db.transactions.filter(t=>t.kind==='pagar'),due=receivables.reduce((s,t)=>s+balance(t),0),owed=payables.reduce((s,t)=>s+balance(t),0),received=receivables.reduce((s,t)=>s+cashReceived(t),0),paid=payables.reduce((s,t)=>s+cashReceived(t),0);const low=db.products.filter(p=>uaIsStockProduct(p)&&p.estoque<=p.minimo);const overdue=active.filter(o=>deliveryInfo(o).type==='danger');const pastDue=db.transactions.filter(t=>t.dueDate<iso()&&balance(t)>.005).length;
  const six=[];const now=new Date();for(let i=5;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1),key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;const monthPay=db.transactions.flatMap(t=>(t.payments||[]).filter(p=>p.date.slice(0,7)===key).map(p=>({kind:t.kind,valor:p.valor})));six.push({label:d.toLocaleDateString('pt-BR',{month:'short'}).replace('.',''),a:monthPay.filter(x=>x.kind==='receber').reduce((s,x)=>s+x.valor,0),b:monthPay.filter(x=>x.kind==='pagar').reduce((s,x)=>s+x.valor,0)})}const max=Math.max(1,...six.flatMap(m=>[m.a,m.b]));
  content.innerHTML=`${intro('Bem-vindo ao Oficina','Gestão da marcenaria em um só lugar.',window.UNIVERSA_REQUIRE_AUTH?'OFICINA 1.0':'Prévia de testes 1.2')}${notice()}<div class="quick-actions">${button('+ Novo cliente','new-client')}${button('+ Matéria-prima','new-raw')}${button('+ Novo orçamento','new-quote')}${button('Entrada de Materiais','go-purchases')}${button('Relatórios','go-reports')}</div><div class="cards cards-six">${[['Vendas do mês',money(month.reduce((s,o)=>s+orderTotal(o),0)),'Pedidos não cancelados'],['Pedidos em aberto',active.length,'Produção e entregas'],['A receber',money(due),'Parcelas em aberto'],['A pagar',money(owed),'Despesas pendentes'],['Saldo de caixa',money(received-paid),'Recebido - pago'],['Estoque mínimo',low.length,'Matérias-primas em alerta']].map(([a,b,c])=>`<div class="card"><div class="label">${a}</div><div class="value">${b}</div><div class="note">${c}</div></div>`).join('')}</div><div class="grid"><section class="panel"><div class="panel-head"><h3>Movimentação de caixa · 6 meses</h3><span class="muted small">Recebimentos e pagamentos</span></div><div class="chart-legend"><span><i class="dot received"></i> Recebimentos</span><span><i class="dot paid"></i> Pagamentos</span></div><div class="chart-bars">${six.map(m=>`<div class="chart-col"><div class="chart-pair"><div class="bar received" style="height:${Math.max(m.a?3:0,m.a/max*100)}%" title="Recebido: ${money(m.a)}"></div><div class="bar paid" style="height:${Math.max(m.b?3:0,m.b/max*100)}%" title="Pago: ${money(m.b)}"></div></div><span>${esc(m.label)}</span></div>`).join('')}</div></section><section class="panel"><h3>Avisos e prioridades</h3><div class="summary-list gap-top"><div class="summary-row"><span>Pedidos com entrega atrasada</span><strong>${pill(overdue.length,overdue.length?'danger':'success')}</strong></div><div class="summary-row"><span>Contas vencidas</span><strong>${pill(pastDue,pastDue?'warn':'success')}</strong></div><div class="summary-row"><span>Materiais no mínimo</span><strong>${pill(low.length,low.length?'warn':'success')}</strong></div><div class="summary-row"><span>Entradas pendentes</span><strong>${db.purchases.filter(p=>p.status==='aberta').length}</strong></div></div>${overdue.length?`<p class="form-note gap-top">Entregas atrasadas: ${overdue.slice(0,3).map(o=>`#${o.number}`).join(', ')}. Abra o menu Produção.</p>`:''}</section></div><div class="grid"><section class="panel"><div class="panel-head"><h3>Pedidos recentes</h3>${button('Ver todos','goto-orders','','small')}</div>${db.orders.length?db.orders.slice().reverse().slice(0,6).map(o=>`<div class="summary-row gap-top"><span>#${o.number} · ${esc(o.clientNome)}</span><strong>${pill(statusText[o.status]||o.status)}</strong></div>`).join(''):'<div class="empty">Nenhum pedido cadastrado.</div>'}</section><section class="panel"><h3>Materiais que precisam de atenção</h3>${low.length?low.slice(0,6).map(p=>`<div class="summary-row gap-top"><span>${esc(p.nome)}</span><strong>${dec(p.estoque)} ${esc(p.unidade||'un')}</strong></div>`).join(''):'<div class="empty">Nenhum material no nível mínimo.</div>'}<div class="actions gap-top">${button('Ver estoque','goto-products','','small')}</div></section></div>`;
 }
