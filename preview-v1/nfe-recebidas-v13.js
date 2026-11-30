@@ -139,8 +139,8 @@
    '<p class="ua-nfe-sync-info" role="status" id="uaNfeSyncStatus"></p>'+
    '<div id="uaNfeSyncRows"><p class="muted">Clique em Atualizar lista para verificar os documentos sincronizados.</p></div>'+
    '<p class="muted small">Notas em resumo: o XML completo pode depender da manifestação do destinatário. A Ciência da Emissão só é solicitada após confirmação explícita. Não confirma a operação comercial. O envio depende da habilitação do serviço e a disponibilização do XML depende da SEFAZ. Executar consulta fiscal abre o GitHub Actions e exige configuração prévia dos segredos A1.</p>';
-  const intro=content.querySelector('.intro');
-  if(intro)intro.after(section);else content.prepend(section);
+  // As notas registradas e a entrada de XML ficam primeiro; a consulta SEFAZ vem abaixo.
+  content.append(section);
   section.querySelector('#uaNfeRefresh').onclick=()=>refresh(section);
   if(state.result)renderList(section);
  }
