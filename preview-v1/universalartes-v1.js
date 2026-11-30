@@ -8,7 +8,7 @@
     const quotes = Array.isArray(db.quotes) ? db.quotes : [];
     const txs = Array.isArray(db.transactions) ? db.transactions : [];
     const projects = Array.isArray(db.projects) ? db.projects : [];
-    const mats = (db.products || []).filter(p => p.tipo === 'materia');
+    const mats = (db.products || []).filter(p => uaIsStockProduct(p));
     const today = iso();
     const valid = o => o.status !== 'cancelado' && o.status !== 'entregue';
     const open = orders.filter(valid);
@@ -258,7 +258,7 @@
           [p.nome||p.name||'Peça',p.length||p.comprimento||'',p.width||p.largura||'',p.thickness||p.espessura||'',p.qty||p.quantidade||'',p.material||''].join(' | ')):[];
         const linkedQuotes=(db.quotes||[]).filter(q=>q.projectId===currentProject?.id);
         const linkedOrders=(db.orders||[]).filter(o=>o.projectId===currentProject?.id);
-        const matchingMaterials=(db.products||[]).filter(p=>p.tipo==='materia'&&String(values.material||'').trim()&&
+        const matchingMaterials=(db.products||[]).filter(p=>uaIsStockProduct(p)&&String(values.material||'').trim()&&
           String(p.nome||'').toLocaleLowerCase('pt-BR').includes(String(values.material||'').trim().toLocaleLowerCase('pt-BR'))).slice(0,8);
         generatedBrief=[
           'Estou desenvolvendo um móvel sob medida para a marcenaria UNIVERSA ART, no Brasil. Aja como assistente técnico de projetos, modelagem SketchUp 2022, materiais, orçamento e produção de marcenaria.',
