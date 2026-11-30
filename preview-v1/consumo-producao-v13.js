@@ -10,7 +10,7 @@ function launch(){
   if(!cloud?.active||!cloud?.session||cloud.paused||cloud.busy||!navigator.onLine)
    return alert('Conecte-se e confira a sincronização com Supabase antes de registrar o consumo.');
  }
- const mats=db.products.filter(p=>p.tipo==='materia').sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
+ const mats=db.products.filter(p=>uaIsStockProduct(p)).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR'));
  if(!mats.length)return alert('Cadastre matérias-primas antes de registrar o consumo.');
  const orders=db.orders.filter(o=>o.status==='producao'&&o.stockState==='baixado');
  if(!orders.length)return alert('Não há pedidos em produção com baixa inicial realizada. Inicie a produção do pedido antes de lançar materiais adicionais.');
@@ -44,7 +44,7 @@ function launch(){
   if(rows.some(r=>!r.id||!Number.isFinite(Number(r.amount))||Number(r.amount)<=0||qty(r.amount)<=0))return alert('Preencha todos os materiais e quantidades válidas.');
   const agg=aggregate();if(!agg.size)return alert('Inclua ao menos um material.');
   const toMove=[];
-  for(const [pid,amount] of agg){const p=db.products.find(m=>m.id===pid&&m.tipo==='materia');const available=p?qty(Number(p.estoque)-(typeof reservedQuantity==='function'?reservedQuantity(pid):0)):0;if(!p||amount>available||!Number.isFinite(Number(p.estoque)))return alert('Saldo livre insuficiente ou cadastro inválido: '+(p?.nome||pid));toMove.push({p,amount});}
+  for(const [pid,amount] of agg){const p=db.products.find(m=>m.id===pid&&uaIsStockProduct(m));const available=p?qty(Number(p.estoque)-(typeof reservedQuantity==='function'?reservedQuantity(pid):0)):0;if(!p||amount>available||!Number.isFinite(Number(p.estoque)))return alert('Saldo livre insuficiente ou cadastro inválido: '+(p?.nome||pid));toMove.push({p,amount});}
   const warning='Confirma que estes '+toMove.length+' material(is) são consumo ADICIONAL do pedido '+(order.number||'')+' e não foram baixados anteriormente?';
   if(!confirm(warning))return;
   if(inFlight)return;
