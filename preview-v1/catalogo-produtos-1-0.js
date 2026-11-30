@@ -7,7 +7,7 @@
  const existingView=productsView,existingModal=productModal;
  let catalogTypeFilter='todos';
  function safe(s){return esc(String(s??''))}
- function getRawMaterials(){return (db.products||[]).filter(p=>p.tipo==='materia')}
+ function getRawMaterials(){return (db.products||[]).filter(uaIsStockProduct)}
  function getFinishedMaterials(){return (db.products||[]).filter(p=>p.tipo==='acabado')}
  function componentOptions(selected=''){
   return getRawMaterials().map(p=>'<option value="'+safe(p.id)+'"'+(String(selected)===String(p.id)?' selected':'')+'>'+safe(p.codigo||'')+' · '+safe(p.nome)+' ('+safe(p.unidade||'un')+')</option>').join('');
@@ -63,7 +63,7 @@
  }
  function refreshType(dialog){
   const type=dialog.querySelector('[name="tipo"]')?.value||'materia';
-  const finished=type==='acabado';
+  const finished=type==='acabado',tax=type==='tributos';
   dialog.querySelectorAll('[data-ua-raw]').forEach(el=>{
    el.hidden=finished;
    el.querySelectorAll('input,select,textarea').forEach(field=>{field.disabled=finished});
@@ -73,26 +73,28 @@
    el.querySelectorAll('input,select,textarea').forEach(field=>{field.disabled=!finished});
   });
   const nameLabel=dialog.querySelector('[data-product-name-label]');
-  if(nameLabel)nameLabel.textContent=finished?'Descrição do produto acabado *':'Descrição da matéria-prima *';
+  if(nameLabel)nameLabel.textContent=finished?'Descrição do produto acabado *':'Descrição do item *';
   const hint=dialog.querySelector('#uaProductTypeHelp');
-  if(hint)hint.textContent=finished?'Produto acabado: defina os materiais utilizados em uma unidade. A baixa será feita somente quando iniciar a produção de um pedido.':
+  if(hint)hint.textContent=tax?'Tributos: registre o valor na entrada/financeiro. Não há movimentação de estoque físico.':finished?'Produto acabado: defina os materiais utilizados em uma unidade. A baixa será feita somente quando iniciar a produção de um pedido.':
    dialog.querySelector('.ua-stock-from-purchase')?
    'Matéria-prima da marcenaria: MDF de 18 mm ou 25 mm, parafusos, fitas, dobradiças, corrediças e outros insumos. O saldo será atualizado quando confirmar a entrada.':
    'Matéria-prima: cadastre chapas de MDF, parafusos, fitas, ferragens e demais insumos. Configure custo, estoque mínimo e unidade.';
   const title=dialog.querySelector('.ua-product-eyebrow');
-  if(title)title.textContent=finished?'CADASTRO DE PRODUTO ACABADO':'CADASTRO DE MATÉRIA-PRIMA';
+  if(title)title.textContent='CADASTRO · '+String(kindText[type]||'Produto').toUpperCase();
+  if(!finished&&!tax&&hint&&type!=='materia')hint.textContent=kindText[type]+': controle de custo e estoque; recebimento atualiza o saldo.';
+  for(const name of ['estoque','minimo','maximo']){const field=dialog.querySelector('[name="'+name+'"]');if(field){field.disabled=finished||tax;const label=field.closest('label');if(label)label.hidden=finished||tax;}}
   updateComponentCost(dialog);
  }
  productsView=function(){
-  const all=(db.products||[]).filter(p=>p.tipo==='materia'||p.tipo==='acabado');
+  const all=(db.products||[]).filter(p=>uaIsPurchaseProduct(p)||p.tipo==='acabado');
   const raw=getRawMaterials(),finished=getFinishedMaterials(),q=String(search.produtos||'').toLowerCase();
   const low=raw.filter(p=>Number(p.estoque)<=Number(p.minimo));
   const rows=all.filter(p=>{
    const match=[p.nome,p.codigo,p.categoria,p.unidade,kindText[p.tipo]].some(x=>String(x||'').toLowerCase().includes(q));
-   return match&&(catalogTypeFilter==='todos'||p.tipo===catalogTypeFilter)&&(!lowStockOnly||p.tipo==='materia'&&Number(p.estoque)<=Number(p.minimo));
+   return match&&(catalogTypeFilter==='todos'||p.tipo===catalogTypeFilter)&&(!lowStockOnly||uaIsStockProduct(p)&&Number(p.estoque)<=Number(p.minimo));
   });
   content.innerHTML=
-   intro('Produtos e Estoque','Cadastro de matérias-primas e produtos acabados com composição.',all.length+' produto(s)')+
+   intro('Produtos e Estoque','Cadastro de produtos, insumos, ferramentas e tributos.',all.length+' produto(s)')+
    '<section class="panel"><div class="toolbar ua-materials-toolbar">'+inputSearch('produtos')+
    '<div class="actions">'+button('Registrar entrada','new-purchase','','small')+
    button('Relatório de estoque','go-reports','','small')+button('Kardex','go-kardex','','small')+button('Categorias','go-categories','','small')+
@@ -100,22 +102,22 @@
    button('Produtos','new-raw','','primary')+'</div></div>'+
    '<label class="ua-product-filter">Exibir: <select id="uaProductTypeFilter" aria-label="Filtrar por tipo de produto">'+
    '<option value="todos"'+(catalogTypeFilter==='todos'?' selected':'')+'>Todos</option>'+
-   '<option value="materia"'+(catalogTypeFilter==='materia'?' selected':'')+'>Matéria-prima</option>'+
-   '<option value="acabado"'+(catalogTypeFilter==='acabado'?' selected':'')+'>Produto acabado</option></select></label>'+
+   Object.entries(uaProductTypes).map(([k,v])=>'<option value="'+k+'"'+(catalogTypeFilter===k?' selected':'')+'>'+safe(v)+'</option>').join('')+
+   (finished.length?'<option value="acabado"'+(catalogTypeFilter==='acabado'?' selected':'')+'>Produto acabado (legado)</option>':'')+'</select></label>'+
    '<p class="ua-code-helper">Código automático de 01 até 9999. Próximo: <strong>'+safe(nextMaterialCode()||'Limite atingido')+'</strong></p>'+
-   '<p class="ua-code-tip">Exibindo '+rows.length+' de '+all.length+' produtos ('+raw.length+' matérias-primas e '+finished.length+' acabados). Compras movimentam somente matérias-primas; produtos acabados usam uma composição de materiais sem baixa ao cadastrar.</p>'+
+   '<p class="ua-code-tip">Exibindo '+rows.length+' de '+all.length+' produtos. Compras atualizam estoque físico no recebimento; tributos são itens sem estoque.</p>'+
    table(['Código / Produto','Tipo','Custo / Venda','Estoque / Composição','Ações'],rows.map(p=>td(
     '<strong>'+safe(p.codigo||'Legado')+'</strong><div class="small muted">'+safe(p.nome)+' · '+safe(p.categoria||'Sem categoria')+'</div>',
     pill(kindText[p.tipo]||p.tipo),
     money(productCost(p))+'<br><span class="muted small">Venda: '+money(p.preco)+'</span>',
-    p.tipo==='materia'?(dec(p.estoque)+' '+safe(p.unidade)+(Number(p.estoque)<=Number(p.minimo)?pill('Mínimo','warn'):'')):
-      ((p.components||[]).length+' componente(s) · fabricação por pedido'),
+    uaIsStockProduct(p)?(dec(p.estoque)+' '+safe(p.unidade)+(Number(p.estoque)<=Number(p.minimo)?pill('Mínimo','warn'):'')):
+      (p.tipo==='tributos'?'Sem estoque físico':(p.components||[]).length+' componente(s) · fabricação por pedido'),
     '<div class="row-actions">'+button('Editar','edit-product',p.id,'small')+
-     (p.tipo==='materia'?button('Movimentar','adjust-stock',p.id,'small')+button('Kardex','show-kardex',p.id,'small'):'')+
+     (uaIsStockProduct(p)?button('Movimentar','adjust-stock',p.id,'small')+button('Kardex','show-kardex',p.id,'small'):'')+
      button('Excluir','delete-product',p.id,'small danger')+'</div>'
    )))+'</section>'+
    '<section class="panel gap-top"><div class="panel-head"><h3>Movimentações recentes</h3>'+
-   '<span class="muted small">'+raw.length+' matérias-primas</span></div>'+
+   '<span class="muted small">'+raw.length+' itens com estoque</span></div>'+
    table(['Data','Material','Movimentação','Motivo'],(db.stockMovements||[]).slice(-15).reverse().map(m=>td(
      date(m.date),safe(getProduct(m.productId)?.nome||m.nome||'Produto excluído'),
      (m.delta>0?'+':'')+dec(m.delta),safe(m.note))))+'</section>';
@@ -123,8 +125,7 @@
   if(filter)filter.onchange=()=>{catalogTypeFilter=filter.value;productsView()};
  };
  productModal=function(pid='',initialType='materia'){
-  // Chamadas a partir de Entrada de Materiais são SEMPRE matéria-prima.
-  // O formulário geral de Produtos continua permitindo escolher os dois tipos.
+  // Entrada fiscal permite classificar o item, mantendo saldo inicial zero.
   const entryMaterial=initialType==='materia-entrada'&&!pid;
   const existing=pid?(db.products||[]).find(p=>p.id===pid):null;
   if(pid&&!existing)return alert('Produto não encontrado.');
@@ -134,14 +135,12 @@
   const units=['un','chapa','m','m²','m³','par','jogo','kg','pacote'];
   if(old.unidade&&!units.includes(old.unidade))units.push(old.unidade);
   const unitOptions=units.map(v=>'<option value="'+safe(v)+'"'+(old.unidade===v?' selected':'')+'>'+safe(v)+'</option>').join('');
-  const type=entryMaterial?'materia':existing?.tipo||(['materia','acabado'].includes(initialType)?initialType:'materia');
-  const disable=existing?' disabled title="O tipo não pode ser alterado após o cadastro para preservar os pedidos"':'';
-  const typeField=entryMaterial?
-   '<label>Tipo de produto *<input value="Matéria-prima" readonly aria-readonly="true" aria-label="Tipo de produto: matéria-prima"></label>'+
-    '<input type="hidden" name="tipo" value="materia">':
-   '<label>Tipo de produto *<select name="tipo" required'+disable+'>'+
-    '<option value="materia"'+(type==='materia'?' selected':'')+'>Matéria-prima</option>'+
-    '<option value="acabado"'+(type==='acabado'?' selected':'')+'>Produto acabado</option></select></label>';
+  const type=existing?.tipo||(Object.hasOwn(uaProductTypes,initialType)?initialType:'materia');
+  const legacy=existing?.tipo==='acabado';
+  const typeField=legacy?
+   '<label>Tipo de produto *<input value="Produto acabado (legado)" readonly></label><input type="hidden" name="tipo" value="acabado">':
+   '<label>Tipo de produto *<select name="tipo" required>'+
+    Object.entries(uaProductTypes).map(([k,v])=>'<option value="'+k+'"'+(type===k?' selected':'')+'>'+safe(v)+'</option>').join('')+'</select></label>';
   const fields='<div class="ua-product-grid">'+typeField+
    '<label>Código automático<input name="codigoDisplay" readonly aria-readonly="true" value="'+safe(code)+'" title="Código gerado automaticamente"></label>'+
    '<p class="ua-product-wide muted small" id="uaProductTypeHelp"></p>'+
@@ -194,11 +193,14 @@
    '<button class="btn small" type="button" id="uaAddBomRow">+ Adicionar matéria-prima</button>'+
    '<button class="btn small" type="button" id="uaBomNewMaterial" style="margin-left:8px">+ Cadastrar matéria-prima</button>'+
    '<p id="uaBomCost" class="muted small" role="status" aria-live="polite"></p></section>';
-  return openModal(pid?'Editar produto':entryMaterial?'Cadastrar matéria-prima':'Produtos — novo cadastro',fields,(v,dialog)=>{
-   if(entryMaterial&&v.tipo&&v.tipo!=='materia')throw Error('Entrada de Materiais aceita somente matérias-primas.');
-   const kind=entryMaterial?'materia':existing?.tipo||String(v.tipo||dialog?.querySelector('[name="tipo"]')?.value||type);
-   if(!['materia','acabado'].includes(kind))throw Error('Selecione um tipo válido.');
-   if(existing&&v.tipo&&v.tipo!==existing.tipo)throw Error('Não altere o tipo de um produto já cadastrado.');
+  return openModal(pid?'Editar produto':entryMaterial?'Cadastrar item da entrada':'Produtos — novo cadastro',fields,(v,dialog)=>{
+   const kind=legacy?'acabado':String(v.tipo||dialog?.querySelector('[name="tipo"]')?.value||type);
+   if(!legacy&&!Object.hasOwn(uaProductTypes,kind))throw Error('Selecione um tipo válido.');
+   if(existing&&kind==='tributos'&&existing.tipo!=='tributos'){
+    const active=(db.orders||[]).some(o=>!['entregue','cancelado'].includes(o.status)&&((o.materials||[]).some(m=>m.productId===pid)||(o.items||[]).some(i=>i.productId===pid)));
+    const composed=(db.products||[]).some(p=>(p.components||[]).some(c=>c.materialId===pid));
+    if(Number(old.estoque||0)!==0||reservedQuantity(pid)>0||active||composed)throw Error('Para classificar como Tributos, o item deve estar sem saldo, reservas ou vínculos ativos de produção. O histórico será preservado.');
+   }
    const data={...old,id:pid||id(),tipo:kind,codigo:code,nome:String(v.nome||'').trim(),
     categoria:String(v.categoria||'').trim(),unidade:String(v.unidade||'un').trim()||'un',
     preco:round(v.preco),observacoes:String(v.observacoes||'').trim()};
@@ -209,7 +211,11 @@
     (/^\d{1,4}$/.test(p.codigo)&&/^\d{1,4}$/.test(code)?
       Number(p.codigo)===Number(code):String(p.codigo)===code));
    if(isDuplicate)throw Error('Este código já pertence a outro produto.');
-   if(kind==='materia'){
+   if(kind==='tributos'){
+    const cost=Number(v.custo);
+    if(!Number.isFinite(cost)||cost<0)throw Error('Valor unitário inválido.');
+    Object.assign(data,{custo:round(cost),estoque:0,minimo:0,maximo:null,components:[]});
+   }else if(uaIsStockProduct(data)){
     const custo=Number(v.custo),estoque=entryMaterial?0:Number(v.estoque),minimo=Number(v.minimo);
     const maximo=v.maximo==null||String(v.maximo).trim()===''?null:Number(v.maximo);
     if(maximo!==null&&(!Number.isFinite(maximo)||maximo<minimo))throw Error('Estoque máximo deve ser igual ou superior ao mínimo, quando informado.');
@@ -232,7 +238,7 @@
    }
    const beforeProducts=db.products,beforeMoves=db.stockMovements,beforeSeq={...db.seq};
    if(pid)db.products=db.products.map(p=>p.id===pid?data:p);else db.products=[...db.products,data];
-   if(kind==='materia'&&Number(old.estoque||0)!==Number(data.estoque)){
+   if(uaIsStockProduct(data)&&Number(old.estoque||0)!==Number(data.estoque)){
     db.stockMovements=[...db.stockMovements,{id:id(),date:iso(),productId:data.id,nome:data.nome,
       delta:round(data.estoque-Number(old.estoque||0)),note:pid?'Ajuste no cadastro':'Estoque inicial'}];
    }
@@ -288,7 +294,7 @@
     const before=new Set((db.products||[]).map(p=>String(p.id)));
     const materialDlg=productModal('','materia-entrada');
     materialDlg?.addEventListener('close',()=>{
-     const added=(db.products||[]).find(p=>p.tipo==='materia'&&!before.has(String(p.id)));
+     const added=(db.products||[]).find(p=>uaIsStockProduct(p)&&!before.has(String(p.id)));
      if(!added||!dialog.isConnected)return;
      dialog.querySelectorAll('[data-component-material]').forEach(select=>{
       if(![...select.options].some(opt=>opt.value===String(added.id)))

@@ -33,7 +33,10 @@ const balance=tx=>Math.max(0,round(tx.valor-cashReceived(tx)));
 const orderTotal=o=>round((o.items||[]).reduce((s,i)=>s+Number(i.quantidade)*Number(i.preco),0)-Number(o.desconto||0)+Number(o.frete||0));
 const orderPaid=o=>round(db.transactions.filter(t=>t.orderId===o.id&&t.kind==='receber').reduce((s,t)=>s+cashReceived(t),0));
 const statusText={confirmado:'Confirmado',producao:'Em produção',pronto:'Pronto',entregue:'Entregue',cancelado:'Cancelado',aberto:'Aberto',convertido:'Convertido'};
-const kindText={materia:'Matéria-prima',acabado:'Produto acabado',receber:'Receita',pagar:'Despesa'};
+const uaProductTypes=Object.freeze({materia:'Matéria-prima',insumos:'Insumos',maquinas_ferramentas:'Máquinas e Ferramentas',outros:'Outros',tributos:'Tributos'});
+function uaIsStockProduct(p){return !!p&&['materia','insumos','maquinas_ferramentas','outros'].includes(p.tipo)}
+function uaIsPurchaseProduct(p){return !!p&&Object.hasOwn(uaProductTypes,p.tipo)}
+const kindText={...uaProductTypes,acabado:'Produto acabado',receber:'Receita',pagar:'Despesa'};
 const search={clientes:'',produtos:'',fornecedores:'',compras:'',orcamentos:'',pedidos:'',producao:'',financeiro:''};
 /* A ordenação é apenas visual: não altera registros, pagamentos, sequências ou backup. */
 const uaListingSort={
@@ -137,7 +140,7 @@ function dashboard(){
  const recv=db.transactions.filter(t=>t.kind==='receber'),pay=db.transactions.filter(t=>t.kind==='pagar');
  const due=recv.reduce((s,t)=>s+balance(t),0),owed=pay.reduce((s,t)=>s+balance(t),0);
  const received=recv.reduce((s,t)=>s+cashReceived(t),0),paid=pay.reduce((s,t)=>s+cashReceived(t),0);
- const low=db.products.filter(p=>p.tipo==='materia'&&p.estoque<=p.minimo);
+ const low=db.products.filter(p=>uaIsStockProduct(p)&&p.estoque<=p.minimo);
  const revenue=round(month.reduce((s,o)=>s+orderTotal(o),0));
  content.innerHTML=`${intro('Bem-vindo ao Oficina','Panorama da sua marcenaria','Versão 0.3')}${notice()}<div class="cards">
  ${[['Vendas do mês',money(revenue),'Pedidos não cancelados'],['Pedidos em andamento',active.length,'Acompanhe a produção'],['Contas a receber',money(due),'Saldo ainda não recebido'],['Saldo de caixa',money(received-paid),'Recebimentos menos pagamentos']].map(([a,b,c])=>`<div class="card"><div class="label">${a}</div><div class="value">${b}</div><div class="note">${c}</div></div>`).join('')}</div>
@@ -175,10 +178,10 @@ function nextMaterialCode(){
 }
 
 let lowStockOnly=false;
-function productsView(){const q=search.produtos.toLowerCase();const raw=db.products.filter(p=>p.tipo==='materia');const legacy=db.products.filter(p=>p.tipo==='acabado');
+function productsView(){const q=search.produtos.toLowerCase();const raw=db.products.filter(p=>uaIsStockProduct(p));const legacy=db.products.filter(p=>p.tipo==='acabado');
  const lowCount=raw.filter(p=>Number(p.estoque)<=Number(p.minimo)).length;
  const list=raw.filter(p=>[p.nome,p.codigo,p.categoria,p.unidade].some(v=>String(v||'').toLowerCase().includes(q))&&(!lowStockOnly||Number(p.estoque)<=Number(p.minimo)));
- content.innerHTML=`${intro('Produtos e Estoque','Cadastro de matérias-primas com estoque e movimentações.',`${raw.length} material(is)`)}<section class="panel"><div class="toolbar ua-materials-toolbar">${inputSearch('produtos')}<div class="actions">${button('Registrar entrada','new-purchase','','small')}${button(lowStockOnly?'Mostrar todos':'Estoque baixo ('+lowCount+')','filter-low-stock','',lowStockOnly?'small accent':'small')}${button('+ Nova matéria-prima','new-raw','','primary')}</div></div><p class="ua-code-helper">Código automático de 01 até 9999. Próximo: <strong>${nextMaterialCode()||'Limite atingido'}</strong></p><p class="ua-code-tip">Exibindo ${list.length} de ${raw.length} materiais. Registre compras em <strong>Entrada de Materiais</strong>; o estoque será atualizado ao confirmar o recebimento, sem precisar lançar a mesma entrada em Movimentar.</p>${table(['Código / Matéria-prima','Tipo','Custo / Venda','Estoque','Ações'],list.map(p=>td(`<strong>${esc(p.codigo||'Legado')}</strong><div class="small muted">${esc(p.nome)} · ${esc(p.categoria||'Sem categoria')}</div>`,pill(kindText[p.tipo]),`${money(productCost(p))}<br><span class="muted small">Venda: ${money(p.preco)}</span>`,p.tipo==='materia'?`${dec(p.estoque)} ${esc(p.unidade)} ${p.estoque<=p.minimo?pill('Mínimo','warn'):''}`:`${p.components?.length||0} componente(s)`,`<div class="row-actions">${button('Editar','edit-product',p.id,'small')}${p.tipo==='materia'?button('Movimentar','adjust-stock',p.id,'small'):''}${button('Excluir','delete-product',p.id,'small danger')}</div>`)))}
+ content.innerHTML=`${intro('Produtos e Estoque','Cadastro de matérias-primas com estoque e movimentações.',`${raw.length} material(is)`)}<section class="panel"><div class="toolbar ua-materials-toolbar">${inputSearch('produtos')}<div class="actions">${button('Registrar entrada','new-purchase','','small')}${button(lowStockOnly?'Mostrar todos':'Estoque baixo ('+lowCount+')','filter-low-stock','',lowStockOnly?'small accent':'small')}${button('+ Nova matéria-prima','new-raw','','primary')}</div></div><p class="ua-code-helper">Código automático de 01 até 9999. Próximo: <strong>${nextMaterialCode()||'Limite atingido'}</strong></p><p class="ua-code-tip">Exibindo ${list.length} de ${raw.length} materiais. Registre compras em <strong>Entrada de Materiais</strong>; o estoque será atualizado ao confirmar o recebimento, sem precisar lançar a mesma entrada em Movimentar.</p>${table(['Código / Matéria-prima','Tipo','Custo / Venda','Estoque','Ações'],list.map(p=>td(`<strong>${esc(p.codigo||'Legado')}</strong><div class="small muted">${esc(p.nome)} · ${esc(p.categoria||'Sem categoria')}</div>`,pill(kindText[p.tipo]),`${money(productCost(p))}<br><span class="muted small">Venda: ${money(p.preco)}</span>`,uaIsStockProduct(p)?`${dec(p.estoque)} ${esc(p.unidade)} ${p.estoque<=p.minimo?pill('Mínimo','warn'):''}`:`${p.components?.length||0} componente(s)`,`<div class="row-actions">${button('Editar','edit-product',p.id,'small')}${uaIsStockProduct(p)?button('Movimentar','adjust-stock',p.id,'small'):''}${button('Excluir','delete-product',p.id,'small danger')}</div>`)))}
  ${legacy.length?'<p class="ua-legacy-hint">'+legacy.length+' produto(s) acabado(s) de versões antigas preservado(s) para pedidos e backups.</p>':''}</section>
  <section class="panel gap-top"><div class="panel-head"><h3>Movimentações recentes</h3><span class="muted small">${raw.length} matérias-primas</span></div>${table(['Data','Material','Movimentação','Motivo'],db.stockMovements.slice(-15).reverse().map(m=>td(date(m.date),esc(getProduct(m.productId)?.nome||m.nome||'Produto excluído'),`${m.delta>0?'+':''}${dec(m.delta)}`,esc(m.note))))}</section>`;
 }
@@ -247,7 +250,7 @@ function productModal(pid='',type='materia'){
  });
  return dlg;
 }
-function adjustStock(pid){const p=getProduct(pid);if(!p||p.tipo!=='materia')return;openModal('Movimentar estoque — '+p.nome,`<div class="form-grid"><label>Operação<select name="operation"><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label><label>Quantidade *<input name="quantidade" type="number" step="0.001" min="0.001" required></label><label class="full">Motivo<input name="motivo" placeholder="Compra, uso avulso, correção..." required></label></div><p class="muted small">Estoque atual: ${dec(p.estoque)} ${esc(p.unidade)}. Reservas existentes são consideradas na saída.</p>`,v=>{
+function adjustStock(pid){const p=getProduct(pid);if(!p||!uaIsStockProduct(p))return;openModal('Movimentar estoque — '+p.nome,`<div class="form-grid"><label>Operação<select name="operation"><option value="entrada">Entrada</option><option value="saida">Saída</option></select></label><label>Quantidade *<input name="quantidade" type="number" step="0.001" min="0.001" required></label><label class="full">Motivo<input name="motivo" placeholder="Compra, uso avulso, correção..." required></label></div><p class="muted small">Estoque atual: ${dec(p.estoque)} ${esc(p.unidade)}. Reservas existentes são consideradas na saída.</p>`,v=>{
  const delta=(v.operation==='saida'?-1:1)*Number(v.quantidade);if(!Number.isFinite(delta)||delta===0)throw Error('Quantidade inválida.');if(delta<0&&p.estoque+delta<reservedQuantity(pid))throw Error('Estoque insuficiente, considerando pedidos reservados.');const beforeStock=p.estoque,beforeMoves=db.stockMovements;
  p.estoque=Math.round((Number(p.estoque)+delta)*1000)/1000;
  db.stockMovements=[...beforeMoves,{id:id(),productId:pid,nome:p.nome,delta:Math.round(delta*1000)/1000,date:iso(),note:v.motivo}];
@@ -339,7 +342,7 @@ function openSales(mode='quote',quoteId='',projectId='',clientId=''){
  },dlg=>{if(mode==='order'){dlg.classList.add('ua-order-editor');const saveButton=dlg.querySelector('button[type="submit"]');if(saveButton)saveButton.textContent=editingOrder?'Salvar alterações':'Salvar pedido';}dlg.querySelector('[data-action="add-sale-item"]').onclick=()=>addSaleRow(dlg);(old.items||[]).forEach(item=>addSaleRow(dlg,item));if(!old.items?.length)addSaleRow(dlg);dlg.querySelector('[name="desconto"]').oninput=()=>calcSale(dlg);dlg.querySelector('[name="frete"]').oninput=()=>calcSale(dlg);dlg.querySelector('[name="payTipo"]').value=old.payment?.tipo||'avista';
  dlg.querySelector('[data-quick-product]').onclick=()=>{
   const before=new Set((db.products||[]).map(p=>String(p.id)));
-  const productDlg=productModal('',(db.products||[]).some(p=>p.tipo==='materia')?'acabado':'materia');
+  const productDlg=productModal('',(db.products||[]).some(p=>uaIsStockProduct(p))?'acabado':'materia');
   productDlg?.addEventListener('close',()=>{
     const added=(db.products||[]).find(p=>!before.has(String(p.id)));
     if(!added||!dlg.isConnected)return;
@@ -376,7 +379,7 @@ function buildInstallments(total,payment,order){const pay=payment||{tipo:'avista
  if(pay.tipo==='entrada'){const amount=round(pay.entrada);out.push({label:'Entrada',valor:amount,date:order.date});balanceValue=round(total-amount)}
  const n=pay.tipo==='avista'?1:Math.max(1,Number(pay.parcelas)||1);let amountSoFar=0;for(let i=0;i<n;i++){const amount=i===n-1?round(balanceValue-amountSoFar):round(balanceValue/n);amountSoFar=round(amountSoFar+amount);out.push({label:pay.tipo==='avista'?'Pagamento à vista':`Parcela ${i+1}/${n}`,valor:amount,date:addMonths(first,i)})}return out}
 function qty3(n){return Math.round(Number(n)*1000)/1000}
-function requiredMaterials(items){const map=new Map();for(const item of items){const p=getProduct(item.productId);if(!p)continue;if(p.tipo==='materia'){map.set(p.id,qty3((map.get(p.id)||0)+Number(item.quantidade)))}else{for(const component of p.components||[])map.set(component.materialId,qty3((map.get(component.materialId)||0)+component.quantidade*item.quantidade))}}return [...map].map(([productId,quantidade])=>({productId,quantidade}))}
+function requiredMaterials(items){const map=new Map();for(const item of items){const p=getProduct(item.productId);if(!p)continue;if(uaIsStockProduct(p)){map.set(p.id,qty3((map.get(p.id)||0)+Number(item.quantidade)))}else if(p.tipo==='acabado'){for(const component of p.components||[])map.set(component.materialId,qty3((map.get(component.materialId)||0)+component.quantidade*item.quantidade))}}return [...map].map(([productId,quantidade])=>({productId,quantidade}))}
 function reservedQuantity(pid,exclude=''){return qty3(db.orders.filter(o=>o.id!==exclude&&o.stockState==='reservado'&&o.status==='confirmado').reduce((sum,o)=>sum+(o.materials||[]).filter(m=>m.productId===pid).reduce((s,m)=>s+Number(m.quantidade),0),0))}
 function tryReserve(order){const shortage=(order.materials||[]).filter(m=>{const p=getProduct(m.productId);return !p||p.estoque-reservedQuantity(m.productId,order.id)+0.000001<m.quantidade});if(shortage.length){order.stockState='pendente';return false}order.stockState='reservado';return true}
 function createOrder(data,quoteId=''){

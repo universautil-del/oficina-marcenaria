@@ -27,7 +27,7 @@
    row.pieces+=p.qty;pieceCount+=p.qty;area+=m2;edge+=p.edge*p.qty;
    groups.set(key,row);
   }
-  const products=list('products').filter(p=>p.tipo==='materia');
+  const products=list('products').filter(p=>uaIsStockProduct(p));
   for(const row of groups.values()){
    const matches=products.filter(p=>normalize(p.nome)===normalize(row.material));
    if(matches.length===1)row.productId=matches[0].id;
@@ -49,7 +49,7 @@
     pending.set(item.productId,(pending.get(item.productId)||0)+Math.max(0,finite(item.quantidade)));
    }
   }
-  return list('products').filter(p=>p.tipo==='materia'&&finite(p.minimo)>0).map(p=>{
+  return list('products').filter(p=>uaIsStockProduct(p)&&finite(p.minimo)>0).map(p=>{
    const stock=Math.max(0,finite(p.estoque)),minimum=Math.max(0,finite(p.minimo));
    const arriving=pending.get(p.id)||0;
    const shortage=stock<=minimum?Math.max(0,minimum-stock-arriving):0;
@@ -113,7 +113,7 @@
   }
   return openSales('quote','',project.id);
  }
- function getRawCount(){return list('products').filter(p=>p.tipo==='materia').length}
+ function getRawCount(){return list('products').filter(p=>uaIsStockProduct(p)).length}
  function showEmptyAction(message,label,action){
   const dlg=document.createElement('dialog');
   dlg.className='large ua-int-dialog';
@@ -196,7 +196,7 @@
    });
   });
   return order.materials.map(item=>{
-   const product=list('products').find(p=>p.id===item.productId&&p.tipo==='materia');
+   const product=list('products').find(p=>p.id===item.productId&&uaIsStockProduct(p));
    const qty=Math.max(0,finite(item.quantidade));
    const reserved=product&&typeof reservedQuantity==='function'?Math.max(0,finite(reservedQuantity(item.productId,order.id))):0;
    const available=product?Math.max(0,finite(product.estoque)-reserved):0;

@@ -140,7 +140,7 @@
  }
  function materialCatalog(){
   const products=typeof db==='object'&&Array.isArray(db?.products)?db.products:[];
-  return products.filter(p=>p.tipo==='materia'&&
+  return products.filter(p=>uaIsStockProduct(p)&&
    (p.unidade==='chapa'||/\b(?:mdf|mdp|chapa|compensado)\b/i.test(String(p.nome||''))));
  }
  function materialThickness(product){
@@ -436,7 +436,7 @@
     const oldIds=new Set((typeof db==='object'?db.products:[]).map(p=>String(p.id)));
     const dlg=productModal('','materia-entrada');
     dlg?.addEventListener('close',()=>{
-     const created=(typeof db==='object'?db.products:[]).find(p=>p.tipo==='materia'&&!oldIds.has(String(p.id)));
+     const created=(typeof db==='object'?db.products:[]).find(p=>uaIsStockProduct(p)&&!oldIds.has(String(p.id)));
      if(!created)return; // Cancelar não modifica a lista.
      try{recalcInputs();chooseMaterial(key,created.id);view()}
      catch(error){state.error=error.message||'Não foi possível vincular a chapa';view()}
