@@ -43,7 +43,7 @@
     const products=Array.isArray(data.products)?data.products:[];
     const productIds=new Set(products.map(p=>p.id));
     for(const p of products){
-      if(p.tipo==='materia'&&(!Number.isFinite(Number(p.estoque))||Number(p.estoque)<0)){
+      if(uaIsStockProduct(p)&&(!Number.isFinite(Number(p.estoque))||Number(p.estoque)<0)){
         messages.push({severity:'erro',message:'Há material com estoque negativo ou inválido.'});break;
       }
       if(p.tipo==='acabado'&&(p.components||[]).some(x=>!productIds.has(x.materialId)||!(Number(x.quantidade)>0))){
