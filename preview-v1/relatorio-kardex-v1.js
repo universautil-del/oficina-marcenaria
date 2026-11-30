@@ -18,7 +18,7 @@
  const moneyLabel=n=>n===null?'Não informado':money(n);
  function products(data=db){
   return (Array.isArray(data?.products)?data.products:[])
-   .filter(p=>p&&p.tipo==='materia')
+   .filter(p=>p&&uaIsStockProduct(p))
    .slice()
    .sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-BR',{numeric:true,sensitivity:'base'}));
  }
